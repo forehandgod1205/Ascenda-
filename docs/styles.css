@@ -401,3 +401,33 @@ h1 { font-weight: 800; } h2, h3 { font-weight: 700; }
 #splash.out { opacity: 0; pointer-events: none; }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-display); font-weight: 800; }
 .mountain:not(.mountain-mini) { max-height: 280px; }
+
+/* ---------- v8: loja e perfil ---------- */
+.wallet { display: flex; align-items: center; justify-content: space-between; background: linear-gradient(135deg, color-mix(in srgb, var(--gold) 16%, var(--surface)), var(--surface) 65%); border-color: color-mix(in srgb, var(--gold) 35%, var(--line)); }
+.wallet h1 { display: flex; align-items: center; gap: 8px; }
+.wallet h1 .ic { width: 30px; height: 30px; }
+.reward { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.reward:last-child { border-bottom: 0; }
+.reward .ri { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; font-size: 22px; background: var(--surface-2); flex-shrink: 0; }
+.reward.can .ri { background: color-mix(in srgb, var(--accent) 18%, var(--surface-2)); }
+
+.profile-hero { position: relative; text-align: center; padding: 26px 16px 18px; border-radius: 22px; overflow: hidden;
+  background: radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, var(--accent) 28%, var(--surface)), var(--surface) 70%); border: 1px solid var(--line); }
+.profile-hero::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 70px; opacity: .5; pointer-events: none;
+  background: linear-gradient(to top, color-mix(in srgb, var(--accent) 14%, transparent), transparent); clip-path: polygon(0 100%, 0 70%, 18% 40%, 30% 62%, 50% 15%, 66% 55%, 80% 35%, 100% 65%, 100% 100%); }
+.profile-hero h2 { margin: 10px 0 4px; font-size: 24px; }
+.avatar-ring { position: relative; width: 108px; height: 108px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(var(--gold) calc(var(--p) * 1%), var(--surface-2) 0); }
+.avatar-ring .avatar { width: 94px; height: 94px; font-size: 38px; font-family: var(--font-display); background: var(--surface); }
+.avatar-ring .lvl { position: absolute; bottom: -4px; right: 4px; min-width: 32px; height: 32px; padding: 0 8px; border-radius: 99px; display: grid; place-items: center;
+  background: var(--gold); color: #3a2a02; font-weight: 800; font-family: var(--font-display); border: 3px solid var(--surface); }
+.hero-stats { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 16px; }
+.hero-stats div { background: color-mix(in srgb, var(--surface) 75%, transparent); border: 1px solid var(--line); border-radius: 14px; padding: 10px 4px; }
+.hero-stats b { display: block; font-family: var(--font-display); font-size: 22px; }
+.hero-stats span { font-size: 11px; color: var(--muted); }
+.ach-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ach { text-align: center; padding: 12px 6px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); opacity: .4; }
+.ach.on { opacity: 1; border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); background: linear-gradient(160deg, color-mix(in srgb, var(--gold) 12%, var(--surface)), var(--surface)); }
+.ach .ai { font-size: 26px; }
+.ach b { display: block; font-size: 12px; margin-top: 4px; }
+.ach span { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }

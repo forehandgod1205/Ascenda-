@@ -197,7 +197,7 @@ function blank() {
     cards: [], lastCardDate: null,
     journal: [], workouts: [], activeWorkout: null, meals: [], kcalGoal: 2000,
     focus: [], meditation: [], screen: [], booksRead: [],
-    rewards: [{ id: uid(), name: 'Assistir um episódio', price: 80 }, { id: uid(), name: 'Sobremesa favorita', price: 150 }],
+    rewards: DEFAULT_REWARDS.map(r => ({ id: uid(), ...r })), redeems: [], slips: [], slipTrack: {}, rewardsV2: true,
     theme: 'esmeralda', ownedThemes: ['esmeralda'], frame: null, ownedFrames: [],
     achievements: [], stats: { questsDone: 0, penalties: 0 }, reminders: null,
     lastReview: null, installDismissed: false, lastBackup: null, easeAll: null, boostAsk: false, boostAsked: null,
@@ -208,6 +208,8 @@ let S;
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { S = blank(); }
 // Missões que saíram do app somem da rotina (o histórico dos dias passados fica como estava).
 S.extra = S.extra.filter(k => LIBRARY.some(L => L.k === k));
+// Troca as recompensas antigas pelo catálogo novo (mantém as que você criou).
+if (!S.rewards.some(r => r.tier)) { const old = ['Assistir um episódio', 'Sobremesa favorita', '🎮 1h de videogame']; S.rewards = DEFAULT_REWARDS.map(r => ({ id: uid(), ...r })).concat(S.rewards.filter(r => !old.includes(r.name))); S.rewardsV2 = true; }
 function save() {
   S.bestStreak = Math.max(S.bestStreak, currentStreak());
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Não foi possível salvar'); }
@@ -647,6 +649,7 @@ function viewHoje() {
   ${nowCard}
   ${groups || '<div class="card muted" style="margin-top:14px">Nenhuma missão. Adicione uma abaixo.</div>'}
   ${isToday ? `<div class="row" style="margin-top:16px"><button class="btn grow" data-a="new-quest">＋ Missão</button><button class="btn grow" data-a="open" data-sub="travado">🤔 Travado?</button></div><div class="row" style="margin-top:10px"><button class="btn grow" data-a="open" data-sub="sos">🫂 Dia ruim</button>${S.fin ? `<button class="btn grow" data-a="sp-add">💸 Gasto</button>` : ""}</div>` : `<button class="btn block" style="margin-top:16px" data-a="day-today">Voltar para hoje</button>`}
+  ${isToday ? slipsCard() : ""}
   ${S.planApplied ? goalsCard() : ""}
   <div class="section-title"><h3>Atalhos</h3></div>
   <div class="grid-3">
@@ -1231,6 +1234,7 @@ function goalsData() {
     { id: 'ler', icon: '📚', t: 'Ler mais: páginas lidas', cur: sum(S.readLog.filter(x => x.date >= st), 'p'), target: T('ler', 600), unit: 'páginas' },
     { id: 'proj', icon: '🚀', t: `Projeto: ${S.project ? S.project.name : 'renda extra'}`, cur: S.project ? S.project.steps.filter(x => x.done).length : 0, target: S.project ? S.project.steps.length : PROJECT_STEPS.length, unit: 'passos', fixed: true, sub: 'projeto' },
   ];
+  g.push({ id: 'pod', icon: '💨', t: 'Dias seguidos sem pod', cur: cleanDays('pod'), target: T('pod', 30), unit: 'dias' });
   if (S.fin && S.fin.debts.length) { const tot = sum(S.fin.debts, 'total'), paid = sum(S.fin.debts, 'paid'); g.push({ id: 'divida', icon: '💳', t: 'Dívidas pagas', cur: Math.round(paid), target: Math.round(tot), unit: 'R$', fixed: true, money: true, sub: 'financas' }); }
   return g;
 }
@@ -1445,46 +1449,108 @@ function barChart(days, vals, { max, goal, color, unit = '' } = {}) {
     <div class="labels">${days.map(d => `<span class="${d === t ? 't' : ''}">${'DSTQQSS'[parseD(d).getDay()]}</span>`).join('')}</div></div>`;
 }
 
+/* ---------- Deslizes (pod, bebida) ---------- */
+const slipTrack = type => (S.slipTrack[type] = S.slipTrack[type] || { since: today(), paid: [] });
+const slipsOn = (type, d) => sum(S.slips.filter(x => x.type === type && x.date === d), 'n');
+function cleanDays(type) {
+  const last = S.slips.filter(x => x.type === type).map(x => x.date).sort().pop();
+  return diffDays(last || slipTrack(type).since, today());
+}
+const slipCost = (type, n) => { const c0 = slipsOn(type, today()); let t = 0; for (let k = c0 + 1; k <= c0 + n; k++) t += SLIPS[type].cost(k); return t; };
+function registerSlip(type, n) {
+  const cost = slipCost(type, n), lost = cleanDays(type), e = { id: uid(), date: today(), type, n, cost, prevPaid: slipTrack(type).paid };
+  S.coins = Math.max(0, S.coins - cost); S.slips.push(e); slipTrack(type).paid = [];
+  commit();
+  toast(`${SLIPS[type].icon} −${cost} moedas.${lost >= 2 ? ` Seus ${lost} dias limpos continuam valendo: recomeça agora.` : ' Recomeça agora.'}`, () => {
+    S.slips = S.slips.filter(x => x.id !== e.id); S.coins += cost; slipTrack(type).paid = e.prevPaid; commit();
+  });
+}
+// Bônus por dias limpos (1, 3, 7, 14, 30, 60), pagos uma vez por sequência.
+function cleanBonuses() {
+  for (const type of Object.keys(SLIPS)) {
+    const d = cleanDays(type), tr = slipTrack(type);
+    for (const [m, bonus] of CLEAN_MILESTONES) if (d >= m && !tr.paid.includes(m)) {
+      tr.paid.push(m); S.coins += bonus;
+      achPop({ icon: SLIPS[type].icon, name: `${m} ${m === 1 ? 'dia' : 'dias'} ${SLIPS[type].clean}!`, desc: `Bônus de ${bonus} moedas` });
+    }
+  }
+}
+function slipsCard() {
+  return `<div class="card" style="margin-top:18px"><div class="row between"><h3>🚭 Largando</h3><span class="muted small">deslize custa moedas</span></div>
+    ${Object.entries(SLIPS).map(([k, s]) => { const d = cleanDays(k), today_ = slipsOn(k, today()), next = CLEAN_MILESTONES.find(([m]) => m > d);
+      return `<div class="list-item"><span style="font-size:24px">${s.icon}</span><div class="grow"><b class="display" style="font-size:18px">${d} ${d === 1 ? 'dia' : 'dias'} ${s.clean}</b>
+        <p class="muted small">${today_ ? `Hoje: ${today_} ${today_ === 1 ? s.unit : s.units}` : next ? `Próximo bônus: ${next[0]} ${next[0] === 1 ? "dia" : "dias"} (+${next[1]} 🪙)` : 'Lenda. 👑'}</p></div>
+        <button class="btn sm" data-a="slip-open" data-k="${k}">${s.name}</button></div>`; }).join('')}</div>`;
+}
+function slipModal(type, n = 1) {
+  const s = SLIPS[type], c0 = slipsOn(type, today());
+  UI.slip = { type, n };
+  openModal(`<div class="stack"><h2>${s.icon} ${s.name}</h2>
+    <p class="small muted">${c0 ? `Hoje já foram ${c0} ${c0 === 1 ? s.unit : s.units}. Cada uma a mais custa mais.` : 'Quantas?'}</p>
+    <div class="row">${[1, 2, 3, 4, 5].map(k => `<button class="chip grow ${n === k ? 'on' : ''}" data-a="slip-n" data-v="${k}" style="justify-content:center">${k}${k === 5 ? '+' : ''}</button>`).join('')}</div>
+    <div class="card tight center"><b class="display" style="font-size:28px;color:var(--danger)">−${slipCost(type, n)} 🪙</b><p class="small muted">Você tem ${S.coins} moedas</p></div>
+    ${type === 'pod' ? '<p class="small muted">💡 Ainda com vontade? Ela costuma passar em 3 a 5 minutos. Uma respiração de 2 minutos ajuda a atravessar.</p><button class="btn block" data-a="open" data-sub="meditacao" data-min="2">🌬️ Respirar 2 min antes</button>' : ''}
+    <button class="btn danger block" data-a="slip-save">Registrar</button><button class="btn block" data-a="close">Cancelar</button></div>`);
+}
+
 /* ---------- Loja ---------- */
 function viewLoja() {
-  const fp = SHOP.freezePrice;
+  const fp = SHOP.freezePrice, tiers = {};
+  S.rewards.forEach(r => (tiers[r.tier || 0] = tiers[r.tier || 0] || []).push(r));
+  const item = r => { const can = S.coins >= r.price, pct = Math.min(100, S.coins / r.price * 100);
+    return `<div class="reward ${can ? 'can' : ''}"><span class="ri">${r.icon || '🎁'}</span><div class="grow"><b>${esc(r.name)}</b>
+      ${can ? '<p class="small" style="color:var(--accent)">Disponível</p>' : `<div class="progress thin" style="margin-top:6px"><span style="width:${pct}%;background:var(--gold)"></span></div><p class="muted small">faltam ${r.price - S.coins}</p>`}</div>
+      <button class="btn sm ${can ? 'primary' : ''}" data-a="rw-redeem" data-id="${r.id}" ${can ? '' : 'disabled'}>🪙 ${r.price}</button></div>`; };
+  const recent = [...S.redeems].reverse().slice(0, 5);
   return `${header('Loja', false)}
-  <div class="card row between"><div><p class="muted small">Seu saldo</p><h1>🪙 ${S.coins}</h1></div><p class="muted small" style="max-width:150px;text-align:right">Ganhe moedas com missões, dias perfeitos, cartas e conquistas.</p></div>
-  <div class="section-title"><h3>Congelamento de sequência</h3></div>
+  <div class="card wallet"><div><p class="muted small">Seu saldo</p><h1 class="display">${ic('coin', 'coin')} ${S.coins}</h1></div>
+    <p class="muted small" style="max-width:170px;text-align:right">Ganhe com missões, dias perfeitos e dias limpos. Deslizes custam moedas.</p></div>
+  ${Object.keys(tiers).sort((a, b) => (+a || 9) - (+b || 9)).map(t => `<div class="section-title"><h3>${REWARD_TIERS[t] || 'Minhas recompensas'}</h3></div><div class="card">${tiers[t].sort((a, b) => a.price - b.price).map(item).join('')}</div>`).join('')}
+  <div class="row" style="margin-top:12px"><button class="btn grow" data-a="rw-add">＋ Criar recompensa</button><button class="btn grow" data-a="rw-manage">${UI.rwManage ? 'Pronto' : 'Editar'}</button></div>
+  ${UI.rwManage ? `<div class="card" style="margin-top:10px">${S.rewards.map(r => `<div class="list-item"><span>${r.icon || '🎁'}</span><b class="grow small">${esc(r.name)}</b><button class="btn sm" data-a="rw-price" data-id="${r.id}">🪙 ${r.price}</button><button class="btn sm danger" data-a="rw-del" data-id="${r.id}">✕</button></div>`).join('')}</div>` : ''}
+  ${recent.length ? `<div class="section-title"><h3>Últimos resgates</h3></div><div class="card">${recent.map(x => `<div class="list-item"><span>${x.icon || '🎁'}</span><div class="grow"><b class="small">${esc(x.name)}</b><p class="muted small">${fmtDate(x.date)}</p></div><span class="muted small">−${x.price}</span></div>`).join('')}</div>` : ''}
+  <div class="section-title"><h3>Proteção</h3></div>
   <div class="card row"><span style="font-size:30px">❄️</span><div class="grow"><b>Congelamento</b><p class="muted small">Salva sua sequência se perder um dia. Você tem ${S.freezes}/${SHOP.maxFreezes}.</p></div>
     <button class="btn sm primary" data-a="buy-freeze" ${S.coins < fp || S.freezes >= SHOP.maxFreezes ? 'disabled' : ''}>🪙 ${fp}</button></div>
-  <div class="section-title"><h3>Recompensas reais</h3><button class="btn sm" data-a="rw-add">＋ Criar</button></div>
-  <div class="card">${S.rewards.map(r => `<div class="list-item"><span style="font-size:22px">🎁</span><div class="grow"><b>${esc(r.name)}</b><p class="muted small">🪙 ${r.price}</p></div>
-    <button class="btn sm primary" data-a="rw-redeem" data-id="${r.id}" ${S.coins < r.price ? 'disabled' : ''}>Resgatar</button><button class="btn sm" data-a="rw-del" data-id="${r.id}">✕</button></div>`).join('') || '<p class="muted">Crie recompensas para gastar suas moedas: um filme, um doce, um passeio…</p>'}</div>
-  <div class="section-title"><h3>Temas</h3></div>
+  <div class="section-title"><h3>Visual</h3></div>
   <div class="grid">${SHOP.themes.map(th => { const own = S.ownedThemes.includes(th.id);
-    return `<button class="tool" data-a="theme" data-id="${th.id}" style="${S.theme === th.id ? 'border-color:var(--accent)' : ''}"><span style="width:28px;height:28px;border-radius:50%;background:${th.color}"></span><b>${th.name}</b><span class="muted small">${S.theme === th.id ? 'Em uso' : own ? 'Usar' : `🪙 ${th.price}`}</span></button>`; }).join('')}</div>
-  <div class="section-title"><h3>Molduras de perfil</h3></div>
-  <div class="grid">${SHOP.frames.map(fr => { const own = S.ownedFrames.includes(fr.id);
-    return `<button class="tool" data-a="frame" data-id="${fr.id}" style="align-items:center"><div class="avatar frame-${fr.id}" style="width:48px;height:48px;font-size:18px;border-width:3px">${esc(S.profile.name[0] || '?')}</div><b>${fr.name}</b><span class="muted small">${S.frame === fr.id ? 'Em uso' : own ? 'Usar' : `🪙 ${fr.price}`}</span></button>`; }).join('')}</div>`;
+    return `<button class="tool" data-a="theme" data-id="${th.id}" style="${S.theme === th.id ? 'border-color:var(--accent)' : ''}"><span style="width:28px;height:28px;border-radius:50%;background:${th.color}"></span><b>${th.name}</b><span class="muted small">${S.theme === th.id ? 'Em uso' : own ? 'Usar' : `🪙 ${th.price}`}</span></button>`; }).join('')}
+  ${SHOP.frames.map(fr => { const own = S.ownedFrames.includes(fr.id);
+    return `<button class="tool" data-a="frame" data-id="${fr.id}" style="align-items:center"><div class="avatar frame-${fr.id}" style="width:44px;height:44px;font-size:17px;border-width:3px">${esc((S.profile.name[0] || '?').toUpperCase())}</div><b>Moldura ${fr.name}</b><span class="muted small">${S.frame === fr.id ? 'Em uso' : own ? 'Usar' : `🪙 ${fr.price}`}</span></button>`; }).join('')}</div>`;
 }
 
 /* ---------- Perfil ---------- */
 function viewPerfil() {
-  const li = levelInfo(S.xp), rank = rankFor(li.level), frame = S.frame || rank.frame;
+  const li = levelInfo(S.xp), rank = rankFor(li.level), frame = S.frame || rank.frame, pct = li.cur / li.need * 100;
+  const unlocked = ACHIEVEMENTS.filter(a => S.achievements.includes(a.id)), locked = ACHIEVEMENTS.filter(a => !S.achievements.includes(a.id));
+  const since = S.profile.createdAt ? diffDays(S.profile.createdAt, today()) + 1 : dayNum(today());
+  const link = (sub, icn, col, label) => `<div class="list-item" data-a="open" data-sub="${sub}" style="cursor:pointer"><span class="tic" style="--tc:${col};width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:color-mix(in srgb, ${col} 16%, var(--surface-2));color:${col}">${ic(icn)}</span><b class="grow">${label}</b><span class="muted">${ic('right')}</span></div>`;
   return `${header('Perfil', false)}
-  <div class="card center stack" style="padding:24px 16px">
-    <div class="avatar frame-${frame}" style="margin:0 auto">${esc((S.profile.name[0] || '?').toUpperCase())}</div>
-    <h2>${esc(S.profile.name)}</h2><p class="muted">Nível ${li.level} · Rank ${rank.name}</p>
-    <div class="progress gold"><span style="width:${li.cur / li.need * 100}%"></span></div><p class="muted small">${li.cur}/${li.need} XP para o nível ${li.level + 1}</p>
-    <div class="ranks">${RANKS.map(r => `<div class="rk ${li.level >= r.min ? '' : 'off'}">${medalSVG(r, r === rank ? 44 : 34)}<span>${r.name}</span><span>nv ${r.min}</span></div>`).join('')}</div>
+  <div class="profile-hero">
+    <div class="avatar-ring" style="--p:${pct}"><div class="avatar frame-${frame}">${esc((S.profile.name[0] || '?').toUpperCase())}</div><span class="lvl">${li.level}</span></div>
+    <h2>${esc(S.profile.name)}</h2>
+    <div class="row" style="justify-content:center;gap:6px">${medalSVG(rank, 26)}<span class="muted">Rank ${rank.name} · ${li.cur}/${li.need} XP</span></div>
+    <div class="hero-stats">
+      <div><b>${currentStreak()}</b><span>🔥 sequência</span></div>
+      <div><b>${S.stats.questsDone}</b><span>✅ missões</span></div>
+      <div><b>${cleanDays('pod')}</b><span>💨 sem pod</span></div>
+      <div><b>${since}</b><span>📅 dias</span></div>
+    </div>
+  </div>
+  <div class="card stack" style="margin-top:12px">
+    <div class="ranks">${RANKS.map(r => `<div class="rk ${li.level >= r.min ? '' : 'off'}">${medalSVG(r, r === rank ? 42 : 32)}<span>${r.name}</span><span>nv ${r.min}</span></div>`).join('')}</div>
     <button class="btn block" data-a="share">${ic('share')} Compartilhar meu progresso</button>
   </div>
-  <div class="section-title"><h3>Conquistas</h3><span class="muted small">${S.achievements.length}/${ACHIEVEMENTS.length}</span></div>
-  <div class="grid-3">${ACHIEVEMENTS.map(a => { const on = S.achievements.includes(a.id);
-    return `<div class="stat center" style="${on ? '' : 'opacity:.35'}"><div style="font-size:26px">${on ? a.icon : '🔒'}</div><b style="font-size:13px">${a.name}</b><span class="muted" style="font-size:11px">${a.desc}</span></div>`; }).join('')}</div>
+  <div class="section-title"><h3>Conquistas</h3><span class="muted small">${unlocked.length}/${ACHIEVEMENTS.length}</span></div>
+  <div class="ach-grid">${unlocked.map(a => `<div class="ach on"><div class="ai">${a.icon}</div><b>${a.name}</b><span>${a.desc}</span></div>`).join('')}${locked.map(a => `<div class="ach"><div class="ai">🔒</div><b>${a.name}</b><span>${a.desc}</span></div>`).join('')}</div>
   <div class="section-title"><h3>Gerenciar</h3></div>
   <div class="card">
-    <div class="list-item" data-a="open" data-sub="rotina"><span>🌱</span><b class="grow">Montar rotina (missões prontas)</b><span class="muted">›</span></div>
-    <div class="list-item" data-a="open" data-sub="missoes"><span>📝</span><b class="grow">Editar missões</b><span class="muted">›</span></div>
-    <div class="list-item" data-a="open" data-sub="cartas"><span>🃏</span><b class="grow">Coleção de cartas</b><span class="muted">›</span></div>
-    <div class="list-item" data-a="open" data-sub="lembretes"><span>⏰</span><b class="grow">Lembretes</b><span class="muted">›</span></div>
-    <div class="list-item" data-a="open" data-sub="config"><span>⚙️</span><b class="grow">Configurações e backup</b><span class="muted">›</span></div>
+    ${link('metas', 'trend', '#2fd29b', 'Metas do dia ' + S.program.length)}
+    ${link('rotina', 'sprout', '#7bd389', 'Montar rotina')}
+    ${link('missoes', 'note', '#4f8cff', 'Editar missões')}
+    ${link('lembretes', 'bell', '#3ab7ff', 'Lembretes')}
+    ${link('cartas', 'cards', '#a98bff', 'Coleção de cartas')}
+    ${link('config', 'grid', '#9aa3ae', 'Configurações e backup')}
   </div>`;
 }
 
@@ -1572,6 +1638,11 @@ const actions = {
     closeModal(); render(); scrollTo(0, 0);
   },
   'goto': el => { UI.viewDate = el.dataset.d; render(); },
+  'slip-open': el => slipModal(el.dataset.k),
+  'slip-n': el => slipModal(UI.slip.type, +el.dataset.v),
+  'slip-save': () => { const { type, n } = UI.slip; closeModal(); registerSlip(type, n); },
+  'rw-manage': () => { UI.rwManage = !UI.rwManage; render(); },
+  'rw-price': el => { const r = S.rewards.find(x => x.id === el.dataset.id); askNumber(`Preço: ${r.name}`, 'Em moedas.', v => { r.price = Math.round(v); commit(); }, r.price); },
   'cf-sleep': el => { S.profile.sleepH = +el.dataset.v; commit(); },
   'plan-apply': () => { UI.plSleep = null; planForm(); },
   'pl-sleep': el => { UI.plSleep = +el.dataset.v; el.parentElement.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); },
@@ -1836,8 +1907,8 @@ const actions = {
   },
   'rw-add': () => openModal(`<div class="stack"><h2>Nova recompensa</h2><input id="rw-n" placeholder="Ex.: Pedir uma pizza" maxlength="50">
     <input id="rw-p" type="number" inputmode="numeric" placeholder="Preço em moedas" value="100"><button class="btn primary block" data-a="rw-save">Criar</button><button class="btn block" data-a="close">Cancelar</button></div>`),
-  'rw-save': () => { const n = $('#rw-n').value.trim(), p = +$('#rw-p').value; if (!n || !(p > 0)) return toast('Preencha nome e preço'); S.rewards.push({ id: uid(), name: n, price: Math.round(p) }); closeModal(); commit(); },
-  'rw-redeem': el => { const r = S.rewards.find(x => x.id === el.dataset.id); if (S.coins < r.price || !confirm(`Resgatar “${r.name}” por ${r.price} moedas?`)) return; S.coins -= r.price; commit(); celebrate('Aproveite!', `Você resgatou: ${r.name}`); },
+  'rw-save': () => { const n = $('#rw-n').value.trim(), p = +$('#rw-p').value; if (!n || !(p > 0)) return toast('Preencha nome e preço'); S.rewards.push({ id: uid(), icon: '🎁', name: n, price: Math.round(p) }); closeModal(); commit(); },
+  'rw-redeem': el => { const r = S.rewards.find(x => x.id === el.dataset.id); if (S.coins < r.price || !confirm(`Resgatar “${r.name}” por ${r.price} moedas?`)) return; S.coins -= r.price; S.redeems.push({ name: r.name, icon: r.icon, price: r.price, date: today() }); commit(); celebrate('Aproveite! 🎉', `${r.icon || '🎁'} ${r.name}. Você mereceu.`); },
   'rw-del': el => { S.rewards = S.rewards.filter(x => x.id !== el.dataset.id); commit(); },
 
   'cf-save': () => { const n = $('#cf-name').value.trim(); if (n) S.profile.name = n; S.profile.wake = $('#cf-wake').value || S.profile.wake; commit(); toast('Salvo'); },
@@ -1900,6 +1971,7 @@ function onResume() {
   if (!S.profile) return;
   const log = rollover();
   if (lastDay !== today()) { lastDay = today(); UI.viewDate = today(); }
+  cleanBonuses();
   if (log.missed) comebackModal(log);
   else if (log.frozen) setTimeout(() => toast(`❄️ ${log.frozen} dia(s) salvo(s) por congelamento`), 800);
   commit();

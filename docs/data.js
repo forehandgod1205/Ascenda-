@@ -408,3 +408,28 @@ const PROJECT_STEPS = [
   'Primeira venda (ou entender por que não vendeu)',
   'Retrospectiva: o que funcionou e o que faria diferente',
 ];
+
+// Recompensas reais. Referência: um dia bom rende ~100–150 moedas; um dia perfeito, um pouco mais.
+// Lazer do dia a dia é barato; o que custa dinheiro de verdade é caro (você está pagando dívida).
+const DEFAULT_REWARDS = [
+  { tier: 1, icon: '🎮', name: '1 hora de videogame', price: 50 },
+  { tier: 1, icon: '📺', name: 'Episódio de série sem culpa', price: 40 },
+  { tier: 1, icon: '🍫', name: 'Um doce ou sobremesa', price: 60 },
+  { tier: 2, icon: '🕹️', name: '2 horas de videogame', price: 90 },
+  { tier: 2, icon: '🎬', name: 'Maratona: 3 episódios ou um filme', price: 110 },
+  { tier: 2, icon: '😴', name: 'Dormir até mais tarde na folga', price: 120 },
+  { tier: 2, icon: '🎾', name: 'Jogo de tênis só por diversão, sem treino', price: 100 },
+  { tier: 3, icon: '🍔', name: 'Pedir um iFood', price: 280 },
+  { tier: 3, icon: '🎮', name: 'Tarde livre de videogame (4 horas)', price: 220 },
+  { tier: 3, icon: '🍕', name: 'Sair para comer com amigos', price: 320 },
+  { tier: 4, icon: '🛍️', name: 'Comprar algo para mim (até R$ 100)', price: 700 },
+  { tier: 4, icon: '🕹️', name: 'Comprar um jogo ou skin', price: 900 },
+];
+const REWARD_TIERS = { 1: 'Pequenas · todo dia', 2: 'Médias · depois de um dia bom', 3: 'Grandes · custa dinheiro', 4: 'Especiais · para juntar' };
+
+// Deslizes: custam moedas, e cada vez no mesmo dia custa mais. Ficar limpo dá bônus.
+const SLIPS = {
+  pod: { icon: '💨', name: 'Fumei pod', unit: 'vez', units: 'vezes', clean: 'sem pod', cost: k => 15 * k },
+  bebida: { icon: '🍺', name: 'Bebi', unit: 'dose', units: 'doses', clean: 'sem beber', cost: k => k <= 2 ? 10 : 20 * (k - 1) },
+};
+const CLEAN_MILESTONES = [[1, 10], [3, 30], [7, 70], [14, 150], [30, 300], [60, 600]];
