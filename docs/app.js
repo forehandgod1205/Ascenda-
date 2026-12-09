@@ -40,6 +40,154 @@ function estimateQuest(title, chosenMin) {
   return { d, m: Math.round(m), fromTitle, bump };
 }
 
+/* ---------- Marca: ícones, logo, montanha, medalhas ---------- */
+const ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+  trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+  bag: '<path d="M5 8h14l-1 12H6L5 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/>',
+  lotus: '<path d="M12 20c-4 0-8-2-9-6 3 0 6 1 9 4 3-3 6-4 9-4-1 4-5 6-9 6Z"/><path d="M12 18c-2-3-2-7 0-11 2 4 2 8 0 11Z"/>',
+  note: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h6M9 15h4"/>',
+  dumbbell: '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>',
+  food: '<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10"/><path d="M17 21V3c-2 1-3 4-3 7h3"/>',
+  book: '<path d="M3 5c3-1 6-1 9 1 3-2 6-2 9-1v14c-3-1-6-1-9 1-3-2-6-2-9-1V5Z"/><path d="M12 6v14"/>',
+  phoneoff: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/><path d="M3 3l18 18"/>',
+  bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4l2-2Z"/><path d="M10 21h4"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5v.7"/><path d="M12 17h.01"/>',
+  cards: '<rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 6v13a2 2 0 0 0 2 2h9"/>',
+  sprout: '<path d="M12 21v-9"/><path d="M12 12c0-4-3-7-8-7 0 4 3 7 8 7Z"/><path d="M12 12c0-3 2-6 7-6 0 3-2 6-7 6Z"/>',
+  wallet: '<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="15" r="1"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  arrow: '<path d="M7 17 17 7M9 7h8v8"/>',
+  left: '<path d="M15 5l-7 7 7 7"/>',
+  right: '<path d="M9 5l7 7-7 7"/>',
+  flame: '<path fill="currentColor" stroke="none" d="M12 2.5c1 4 6.5 6 6.5 11.5a6.5 6.5 0 0 1-13 0c0-3.2 2-4.6 2.3-7.6 1.9 1.1 3 3 3.1 5.1 1.2-2.4 1.6-5.8 1.1-9Z"/>',
+  coin: '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c0-1-1-1.7-2.5-1.7s-2.5.6-2.5 1.7c0 2.4 5 1.3 5 4 0 1.1-1 1.8-2.5 1.8s-2.5-.7-2.5-1.7M12 6.5v1.3M12 16.2v1.3"/>',
+  heart: '<path d="M12 20s-8-4.5-8-10a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 10-8 10Z"/>',
+  money: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9.5v5M18 9.5v5"/>',
+  share: '<path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+};
+const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+const LOGO_PATHS = { back: 'M60 400 L196 196 L262 290 L236 400 Z M300 300 L360 220 L452 400 L330 400 Z', main: 'M110 400 L256 128 L402 400 L336 400 L256 250 L176 400 Z', snow: 'M256 128 L286 184 L226 184 Z' };
+const logoSVG = (s = 40) => `<svg width="${s}" height="${s}" viewBox="40 100 440 320" aria-hidden="true"><path d="${LOGO_PATHS.back}" style="fill:color-mix(in srgb, var(--accent) 60%, #000)"/><path d="${LOGO_PATHS.main}" fill="var(--accent)"/><path d="${LOGO_PATHS.snow}" fill="#eef0f3"/><circle cx="380" cy="132" r="30" fill="var(--gold)"/></svg>`;
+
+const AREA_COLOR = { sono: '#8b7cff', agua: '#3ab7ff', exercicio: '#ff7a45', mente: '#b98cff', tela: '#ff6b8a', banho: '#5fd4ff', estudo: '#4f8cff', aprender: '#2fd2c4', leitura: '#f4b740', treino: '#ff8a3d', coracao: '#ff6fae', casa: '#7bd389', grana: '#e6c34a', social: '#ffa45c', custom: '#9aa3ae' };
+const areaColor = a => AREA_COLOR[a] || AREA_COLOR.custom;
+
+// A trilha dos 66 dias desenhada numa montanha. Marcos a cada semana e bandeira no cume.
+const TRAIL = [[60, 192], [250, 170], [110, 148], [230, 126], [140, 104], [205, 84], [160, 66], [190, 50], [180, 34]];
+function trailAt(f) {
+  const seg = TRAIL.slice(1).map((p, i) => Math.hypot(p[0] - TRAIL[i][0], p[1] - TRAIL[i][1])), total = seg.reduce((a, b) => a + b, 0);
+  let d = clamp(f, 0, 1) * total; const pts = [TRAIL[0]];
+  for (let i = 0; i < seg.length; i++) {
+    if (d <= seg[i]) { const t = d / seg[i], a = TRAIL[i], b = TRAIL[i + 1]; const p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; pts.push(p); return { p, pts }; }
+    d -= seg[i]; pts.push(TRAIL[i + 1]);
+  }
+  return { p: TRAIL[TRAIL.length - 1], pts };
+}
+function mountainSVG(n, len) {
+  const f = clamp((n - 1) / (len - 1), 0, 1), here = trailAt(f), P = a => a.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
+  const marks = Array.from({ length: Math.floor((len - 1) / 7) }, (_, i) => { const k = (i + 1) * 7, m = trailAt((k - 1) / (len - 1)).p, ok = n >= k;
+    return `<circle cx="${m[0]}" cy="${m[1]}" r="4" fill="${ok ? 'var(--accent)' : 'var(--surface)'}" stroke="${ok ? 'var(--accent)' : 'var(--muted)'}" stroke-width="1.5"/>`; }).join('');
+  const ini = esc(((S.profile && S.profile.name) || '?')[0].toUpperCase());
+  return `<svg class="mountain" viewBox="0 0 360 200" role="img" aria-label="Trilha: dia ${n} de ${len}">
+    <circle cx="300" cy="44" r="14" fill="var(--gold)" opacity=".85"/>
+    <path d="M0 200 L0 150 L50 112 L95 140 L150 84 L210 132 L262 96 L320 136 L360 116 L360 200 Z" style="fill:color-mix(in srgb, var(--accent) 10%, var(--surface-2))"/>
+    <path d="M20 200 L180 30 L340 200 Z" style="fill:color-mix(in srgb, var(--accent) 24%, var(--surface-2))"/>
+    <path d="M180 30 L340 200 L250 200 Z" style="fill:color-mix(in srgb, var(--accent) 16%, var(--surface-2))"/>
+    <path d="M180 30 L205 57 L192 52 L180 61 L168 52 L155 57 Z" fill="var(--text)" opacity=".85"/>
+    <polyline points="${P(TRAIL)}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="3 5" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>
+    <polyline points="${P(here.pts)}" fill="none" stroke="var(--accent)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    ${marks}
+    <path d="M180 34 V12" stroke="var(--text)" stroke-width="2"/><path d="M180 12 L197 17 L180 22 Z" fill="var(--gold)"/>
+    <circle cx="${here.p[0]}" cy="${here.p[1]}" r="10" fill="var(--accent)" stroke="var(--surface)" stroke-width="3"/>
+    <text x="${here.p[0]}" y="${here.p[1] + 3.5}" text-anchor="middle" font-size="10" font-weight="800" fill="var(--accent-ink)" font-family="Outfit, sans-serif">${ini}</text>
+  </svg>`;
+}
+// Versão compacta: perfil de altitude do dia 1 ao cume.
+function ridgeSVG(n, len) {
+  const W = 300, H = 46, pts = Array.from({ length: 61 }, (_, i) => { const x = i / 60; return [x * W, H - 4 - (H - 12) * Math.pow(x, 1.25) - Math.sin(x * 19) * 2.2 * (1 - x)]; });
+  const f = clamp((n - 1) / (len - 1), 0, 1), cut = Math.round(f * 60), cur = pts[cut], line = a => a.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
+  return `<svg class="mountain mountain-mini" viewBox="0 0 ${W} ${H + 4}" preserveAspectRatio="none" style="height:50px" aria-hidden="true">
+    <polygon points="0,${H + 4} ${line(pts)} ${W},${H + 4}" style="fill:color-mix(in srgb, var(--accent) 12%, var(--surface-2))"/>
+    <polygon points="0,${H + 4} ${line(pts.slice(0, cut + 1))} ${cur[0]},${H + 4}" style="fill:color-mix(in srgb, var(--accent) 40%, var(--surface-2))"/>
+    <polyline points="${line(pts.slice(0, cut + 1))}" fill="none" stroke="var(--accent)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+    <circle cx="${cur[0]}" cy="${cur[1]}" r="4.5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <path d="M${W - 2} ${pts[60][1]} V${pts[60][1] - 9}" stroke="var(--gold)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+const MEDAL_C = { Bronze: ['#f0b47c', '#9a5f2e'], Prata: ['#f2f5f8', '#8e99a6'], Ouro: ['#ffe082', '#c08a12'], Platina: ['#b4f5ec', '#3fa597'], Diamante: ['#c4ddff', '#4f7fd1'], Mestre: ['#ffc2dc', '#c2407a'] };
+function medalSVG(rank, s = 44) {
+  const [a, b] = MEDAL_C[rank.name] || MEDAL_C.Bronze, id = 'm' + uid(), idx = RANKS.indexOf(rank);
+  const star = (cx, cy, r) => { const p = []; for (let i = 0; i < 10; i++) { const rr = i % 2 ? r * .45 : r, t = Math.PI / 5 * i - Math.PI / 2; p.push(`${(cx + rr * Math.cos(t)).toFixed(1)},${(cy + rr * Math.sin(t)).toFixed(1)}`); } return `<polygon points="${p.join(' ')}" fill="#fff" opacity=".92"/>`; };
+  const sym = idx <= 2 ? (idx === 0 ? star(24, 30, 7) : idx === 1 ? star(20, 30, 5.5) + star(28, 30, 5.5) : star(17, 31, 4.5) + star(24, 27, 5) + star(31, 31, 4.5))
+    : idx === 3 ? '<polygon points="24,22 31,26 31,34 24,38 17,34 17,26" fill="#fff" opacity=".9"/>'
+    : idx === 4 ? '<polygon points="24,21 32,29 24,39 16,29" fill="#fff" opacity=".92"/><path d="M16 29h16M24 21l-3 8 3 10 3-10-3-8" stroke="' + b + '" stroke-width="1" fill="none"/>'
+    : '<path d="M15 35 L16 24 L20.5 29 L24 21 L27.5 29 L32 24 L33 35 Z" fill="#fff" opacity=".92"/>';
+  return `<svg class="medal" width="${s}" height="${s}" viewBox="0 0 48 48" aria-label="${rank.name}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>
+    <path d="M14 2h8l4 12h-8Z" fill="${b}"/><path d="M34 2h-8l-4 12h8Z" fill="${b}" opacity=".8"/>
+    <circle cx="24" cy="30" r="15" fill="url(#${id})"/><circle cx="24" cy="30" r="12" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.2"/>${sym}</svg>`;
+}
+
+/* ---------- Comemorações ---------- */
+function confetti(n = 90) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = document.createElement('div'); box.className = 'confetti';
+  const cols = [getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(), '#f4b740', '#ff6fae', '#6aa8ff', '#ffffff'];
+  box.innerHTML = Array.from({ length: n }, () => `<i style="left:${Math.random() * 100}%;background:${cols[Math.floor(Math.random() * cols.length)]};animation-duration:${1.8 + Math.random() * 1.4}s;animation-delay:${Math.random() * .4}s;--dx:${Math.round(Math.random() * 160 - 80)}px;--rot:${Math.round(Math.random() * 720 - 360)}deg;${Math.random() < .3 ? 'border-radius:50%;width:9px;height:9px' : ''}"></i>`).join('');
+  document.body.appendChild(box); setTimeout(() => box.remove(), 3800);
+}
+let achQueue = 0;
+function achPop(a) {
+  const delay = 500 + achQueue++ * 3400;
+  setTimeout(() => {
+    const el = document.createElement('div'); el.className = 'ach-pop';
+    el.innerHTML = `<div class="ai">${a.icon}</div><div><small>Conquista desbloqueada</small><b>${esc(a.name)}</b><p class="muted small">${esc(a.desc)} · +30 🪙</p></div>`;
+    document.body.appendChild(el); vibrate(30); setTimeout(() => { el.remove(); achQueue = Math.max(0, achQueue - 1); }, 3200);
+  }, delay);
+}
+
+/* ---------- Cartão para compartilhar (stories) ---------- */
+async function shareCard() {
+  try { await document.fonts.load('800 80px Outfit'); } catch { }
+  const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const acc = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2fd29b';
+  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#151a20'); bg.addColorStop(1, '#0b0d10'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  const glow = g.createRadialGradient(W / 2, 1180, 50, W / 2, 1180, 700); glow.addColorStop(0, acc + '55'); glow.addColorStop(1, 'transparent'); g.fillStyle = glow; g.fillRect(0, 0, W, H);
+  g.save(); g.translate(W / 2 - 110, 150); g.scale(220 / 512, 220 / 512);
+  g.fillStyle = '#1d8f6a'; g.fill(new Path2D(LOGO_PATHS.back)); g.fillStyle = acc; g.fill(new Path2D(LOGO_PATHS.main)); g.fillStyle = '#eef0f3'; g.fill(new Path2D(LOGO_PATHS.snow));
+  g.beginPath(); g.arc(380, 132, 30, 0, 7); g.fillStyle = '#f4b740'; g.fill(); g.restore();
+  const T = (txt, y, size, col = '#eef0f3', w = 800) => { g.font = `${w} ${size}px Outfit, -apple-system, sans-serif`; g.fillStyle = col; g.textAlign = 'center'; g.fillText(txt, W / 2, y); };
+  T('Ascenda', 450, 64);
+  const li = levelInfo(S.xp), P = S.program, n = clamp(dayNum(today()), 1, P.length);
+  T(`🔥 ${currentStreak()}`, 720, 220);
+  T(currentStreak() === 1 ? 'dia de sequência' : 'dias de sequência', 810, 52, '#9aa3ae', 600);
+  // Perfil da montanha
+  const x0 = 120, x1 = W - 120, yb = 1320, hh = 300, f = (n - 1) / (P.length - 1);
+  const pts = Array.from({ length: 61 }, (_, i) => { const x = i / 60; return [x0 + x * (x1 - x0), yb - hh * Math.pow(x, 1.25) - Math.sin(x * 19) * 14 * (1 - x)]; });
+  const path = k => { g.beginPath(); g.moveTo(x0, yb); pts.slice(0, k + 1).forEach(p => g.lineTo(p[0], p[1])); g.lineTo(pts[k][0], yb); g.closePath(); };
+  path(60); g.fillStyle = '#20242b'; g.fill(); const cut = Math.round(f * 60); path(cut); g.fillStyle = acc + '88'; g.fill();
+  g.beginPath(); pts.slice(0, cut + 1).forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.strokeStyle = acc; g.lineWidth = 8; g.lineJoin = 'round'; g.stroke();
+  g.beginPath(); g.arc(pts[cut][0], pts[cut][1], 20, 0, 7); g.fillStyle = acc; g.fill(); g.lineWidth = 8; g.strokeStyle = '#0e1013'; g.stroke();
+  g.fillStyle = '#f4b740'; g.fillRect(pts[60][0] - 3, pts[60][1] - 70, 6, 70); g.beginPath(); g.moveTo(pts[60][0], pts[60][1] - 70); g.lineTo(pts[60][0] - 50, pts[60][1] - 55); g.lineTo(pts[60][0], pts[60][1] - 40); g.fill();
+  T(`Dia ${n} de ${P.length}`, 1440, 72);
+  T(`Nível ${li.level} · ${rankFor(li.level).name} · ${S.stats.questsDone} missões`, 1520, 44, '#9aa3ae', 600);
+  T('Reinicie sua vida em 66 dias', 1760, 40, acc, 700);
+  const blob = await new Promise(r => c.toBlob(r, 'image/png')), file = new File([blob], 'ascenda.png', { type: 'image/png' });
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) return await navigator.share({ files: [file] }); } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'ascenda.png'; document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- Tema claro/escuro ---------- */
+function applyMode() {
+  const m = S.mode || 'dark', light = m === 'light' || (m === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
+  document.documentElement.dataset.mode = light ? 'light' : 'dark';
+  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = light ? '#f3f4f7' : '#0e1013';
+  try { localStorage.setItem('ascenda-mode', m); } catch { }
+}
+
 /* ---------- Estado ---------- */
 function blank() {
   return {
@@ -53,7 +201,7 @@ function blank() {
     theme: 'esmeralda', ownedThemes: ['esmeralda'], frame: null, ownedFrames: [],
     achievements: [], stats: { questsDone: 0, penalties: 0 }, reminders: null,
     lastReview: null, installDismissed: false, lastBackup: null, easeAll: null, boostAsk: false, boostAsked: null,
-    moods: {}, reading: null, readLog: [], booksDone: [], focusTopic: '',
+    moods: {}, reading: null, readLog: [], booksDone: [], focusTopic: '', mode: 'dark',
   };
 }
 let S;
@@ -203,7 +351,7 @@ function gain(xp, d = today()) {
   S.coins = Math.max(0, S.coins + Math.round(xp / 2));
   if (S.days[d]) S.days[d].xp = (S.days[d].xp || 0) + xp;
   const after = levelInfo(S.xp).level;
-  if (after > before) setTimeout(() => celebrate(`Nível ${after}!`, `Você subiu de nível. Rank: ${rankFor(after).name}`), 150);
+  if (after > before) setTimeout(() => celebrate(`Nível ${after}!`, `Você subiu de nível. Rank: ${rankFor(after).name}`, rankFor(after)), 150);
 }
 
 function setQuest(id, value) {
@@ -265,7 +413,7 @@ function checkAchievements() {
   for (const a of ACHIEVEMENTS) {
     if (!S.achievements.includes(a.id) && a.test(S)) {
       S.achievements.push(a.id); S.coins += 30;
-      setTimeout(() => toast(`${a.icon} Conquista: ${a.name} (+30 🪙)`), 400);
+      achPop(a);
     }
   }
 }
@@ -300,9 +448,11 @@ function beep() {
     });
   } catch { }
 }
-function celebrate(title, text) {
-  openModal(`<div class="center stack-lg" style="padding:20px 0">
-    <div style="font-size:64px">🏆</div><h1>${esc(title)}</h1><p class="muted">${esc(text)}</p>
+function celebrate(title, text, rank) {
+  confetti(); vibrate(60);
+  openModal(`<div class="center stack-lg" style="padding:12px 0">
+    ${rank ? `<div class="levelup" style="position:relative;height:190px;display:grid;place-items:center"><div class="rays"></div>${medalSVG(rank, 120)}</div>` : '<div style="font-size:64px">🏆</div>'}
+    <h1>${esc(title)}</h1><p class="muted">${esc(text)}</p>
     <button class="btn primary block" data-a="close">Continuar</button></div>`);
 }
 
@@ -320,7 +470,7 @@ function askNumber(title, hint, cb, val = '') {
 
 /* ---------- Render principal ---------- */
 function render() {
-  document.documentElement.dataset.theme = S.theme;
+  document.documentElement.dataset.theme = S.theme; applyMode();
   const app = $('#app');
   if (!S.profile) { app.className = 'no-nav'; app.innerHTML = viewOnboarding(); $('#nav').innerHTML = ''; return; }
   app.className = '';
@@ -328,12 +478,12 @@ function render() {
   const subs = { foco: viewFoco, meditacao: viewMeditacao, diario: viewDiario, treino: viewTreino, calorias: viewCalorias, livros: viewLivros, tela: viewTela, lembretes: viewLembretes, travado: viewTravado, cartas: viewCartas, config: viewConfig, missoes: viewMissoes, rotina: viewRotina, financas: viewFinancas, sos: viewSOS };
   app.innerHTML = UI.sub ? subs[UI.sub]() : views[UI.tab]();
   UI.justDone = null; // a animação de "concluída" roda só uma vez
-  const tabs = [['hoje', '🏠', 'Hoje'], ['ferramentas', '🧰', 'Ferramentas'], ['progresso', '📈', 'Progresso'], ['loja', '🛒', 'Loja'], ['perfil', '👤', 'Perfil']];
-  $('#nav').innerHTML = `<nav class="nav"><div class="nav-inner">${tabs.map(([id, ic, label]) =>
-    `<button class="${UI.tab === id && !UI.sub ? 'on' : ''}" data-a="tab" data-tab="${id}"><span class="ni">${ic}</span>${label}</button>`).join('')}</div></nav>`;
+  const tabs = [['hoje', 'home', 'Hoje'], ['ferramentas', 'grid', 'Ferramentas'], ['progresso', 'trend', 'Progresso'], ['loja', 'bag', 'Loja'], ['perfil', 'user', 'Perfil']];
+  $('#nav').innerHTML = `<nav class="nav"><div class="nav-inner">${tabs.map(([id, icn, label]) =>
+    `<button class="${UI.tab === id && !UI.sub ? 'on' : ''}" data-a="tab" data-tab="${id}"><span class="ni">${ic(icn)}</span>${label}</button>`).join('')}</div></nav>`;
 }
 
-const header = (title, back = true) => `<div class="topbar">${back ? `<button class="icon-btn" data-a="back">‹</button>` : '<span></span>'}<h2>${title}</h2><span style="width:40px"></span></div>`;
+const header = (title, back = true) => `<div class="topbar">${back ? `<button class="icon-btn" data-a="back" aria-label="Voltar">${ic('left')}</button>` : '<span></span>'}<h2>${title}</h2><span style="width:40px"></span></div>`;
 
 /* ---------- Onboarding ---------- */
 const WORK_OPTS = [[0, 'Não trabalho no momento'], [4, 'Umas 4 horas'], [6, 'Umas 6 horas'], [8, '8 horas'], [10, '10 horas ou mais']];
@@ -354,7 +504,7 @@ function viewOnboarding() {
   const bar = `<div class="steps">${steps.map((_, j) => `<span class="${j <= i ? 'on' : ''}"></span>`).join('')}</div>`;
   const nav = (ok = true, label = 'Continuar') => `<div class="row" style="margin-top:28px">${i > 0 ? '<button class="btn" data-a="ob-back">Voltar</button>' : ''}<button class="btn primary grow" data-a="ob-next" ${ok ? '' : 'disabled'}>${label}</button></div>`;
   if (s === 'welcome') return `<div class="stack-lg" style="padding-top:12vh">
-    <div style="font-size:72px">⛰️</div><h1>Ascenda</h1>
+    <div class="brand-hero">${logoSVG(96)}</div><h1 style="font-size:40px">Ascenda</h1>
     <p class="muted" style="font-size:18px">Reinicie sua vida em 66 dias. Missões diárias que cabem no seu tempo, com XP, níveis e sequências para transformar sono, corpo, mente, estudo, leitura e dinheiro em hábitos.</p>
     <p class="muted small">Seus dados ficam só neste aparelho. Sem conta, sem mensalidade.</p>
     <button class="btn primary block" data-a="ob-next">Começar</button></div>`;
@@ -414,10 +564,10 @@ function questHTML(q, rec, editable) {
     ? `<div class="counter">${editable ? `<button class="icon-btn sm" data-a="cnt" data-id="${q.id}" data-d="-1" aria-label="Menos">−</button>` : ''}<b>${v}/${q.target}</b>${editable ? `<button class="icon-btn sm" data-a="cnt" data-id="${q.id}" data-d="1" aria-label="Mais">+</button>` : ''}</div>`
     : `<span class="check" aria-hidden="true">${done ? '✓' : ''}</span>`;
   const meta = [DIFF[q.diff], `+${q.xp} XP`, q.min ? `${q.min} min` : '', q.meta || ''].filter(Boolean).join(' · ');
-  return `<div class="quest d${q.diff} ${done ? 'done' : ''} ${UI.justDone === q.id ? 'just' : ''} ${editable ? 'tappable' : ''}" ${tap} ${editable ? 'role="button"' : ''}>
+  return `<div style="--ac:${areaColor(q.area)}" class="quest d${q.diff} ${done ? 'done' : ''} ${UI.justDone === q.id ? 'just' : ''} ${editable ? 'tappable' : ''}" ${tap} ${editable ? 'role="button"' : ''}>
     <div class="q-icon">${a.icon}</div>
     <div class="grow"><div class="q-title">${esc(q.title)}</div><div class="q-meta">${meta}</div>${cnt ? `<div class="mini"><span style="width:${Math.min(100, v / q.target * 100)}%"></span></div>` : ''}</div>
-    ${q.link ? `<button class="link-btn" data-a="open" data-sub="${q.link}" ${q.min ? `data-min="${q.min}"` : ''} aria-label="Abrir ferramenta">↗</button>` : ''}${right}</div>`;
+    ${q.link ? `<button class="link-btn" data-a="open" data-sub="${q.link}" ${q.min ? `data-min="${q.min}"` : ''} aria-label="Abrir ferramenta">${ic("arrow")}</button>` : ''}${right}</div>`;
 }
 const ring = (pct, size = 96, sw = 9) => {
   const r = size / 2 - sw, c = 2 * Math.PI * r, h = size / 2;
@@ -459,12 +609,20 @@ function viewHoje() {
   ].join('');
   const groups = SLOTS.map(([k, label]) => {
     const g = qs.filter(q => q.slot === k); if (!g.length) return '';
-    const gd = g.filter(q => isDone(q, rec)).length;
-    return `<div class="slot-h"><h3>${label}</h3><span class="muted small">${gd === g.length ? '✓ ' : ''}${gd}/${g.length}</span></div>${g.map(q => questHTML(q, rec, isToday)).join('')}`;
+    const gd = g.filter(q => isDone(q, rec)).length, all = gd === g.length;
+    // Grupo todo concluído vira uma linha só (toque para abrir).
+    if (all && !(UI.openSlots || {})[k]) return `<button class="slot-done" data-a="slot-open" data-k="${k}"><span>${label}</span><span>${ic('check')} ${gd}/${g.length} · ver</span></button>`;
+    return `<div class="slot-h"><h3>${label}</h3><span class="muted small">${all ? `<button data-a="slot-open" data-k="${k}">recolher</button> · ` : ''}${gd}/${g.length}</span></div>${g.map(q => questHTML(q, rec, isToday)).join('')}`;
   }).join('');
+  // "Agora": a próxima missão que faz sentido para o horário.
+  const slotNow = hour < 11 ? 'manha' : hour < 18 ? 'dia' : 'noite', pending = qs.filter(q => !isDone(q, rec));
+  const nq = isToday ? (pending.find(q => q.slot === slotNow) || pending[0]) : null;
+  const nowCard = !nq ? '' : `<div class="now-card" style="--ac:${areaColor(nq.area)}"><div class="row between"><span class="tag">Agora · ${SLOTS.find(s => s[0] === nq.slot)[1]}</span><span class="muted small">${pending.length} pendente${pending.length === 1 ? '' : 's'}</span></div>
+    <div class="row" style="margin-top:8px;gap:12px"><div class="q-icon">${(AREAS[nq.area] || AREAS.custom).icon}</div><div class="grow"><h3>${esc(nq.title)}</h3><p class="muted small">${DIFF[nq.diff]} · +${nq.xp} XP${nq.min ? ` · ${nq.min} min` : ''}</p></div></div>
+    <div class="row" style="margin-top:12px">${nq.type === 'count' ? `<button class="btn primary grow" data-a="cnt" data-id="${nq.id}" data-d="1">＋${nq.step} (${rec.done[nq.id] || 0}/${nq.target})</button>` : `<button class="btn primary grow" data-a="toggle" data-id="${nq.id}">${ic('check')} Concluir</button>`}${nq.link ? `<button class="btn grow" data-a="open" data-sub="${nq.link}" ${nq.min ? `data-min="${nq.min}"` : ''}>Abrir ${ic('arrow')}</button>` : ''}</div></div>`;
   return `
   <div class="topbar"><div><p class="muted small">${hi}, ${esc(S.profile.name)}</p><h2>${fmtLong(t).replace(/^./, c => c.toUpperCase())}</h2></div>
-    <div class="pills"><button class="pill" data-a="tab" data-tab="progresso" aria-label="Sequência">🔥 ${currentStreak()}</button><button class="pill" data-a="tab" data-tab="loja" aria-label="Moedas">🪙 ${S.coins}</button></div></div>
+    <div class="pills"><button class="pill" data-a="tab" data-tab="progresso" aria-label="Sequência">${ic("flame", "flame")} ${currentStreak()}</button><button class="pill" data-a="tab" data-tab="loja" aria-label="Moedas">${ic("coin", "coin")} ${S.coins}</button></div></div>
   ${banners}
   <div class="card hero">
     <div class="row" style="gap:16px;align-items:center">
@@ -476,20 +634,21 @@ function viewHoje() {
         <div class="progress gold thin" style="margin-top:6px"><span style="width:${li.cur / li.need * 100}%"></span></div>
       </div>
     </div>
-    <div class="row between small muted" style="margin-top:14px"><span>Programa de ${P.length} dias</span><span>❄️ ${S.freezes} · ${S.profile.hardMode ? '💀 Difícil' : `meta ${Math.round(threshold() * 100)}%`}</span></div>
-    <div class="progress thin" style="margin-top:6px"><span style="width:${clamp(n / P.length * 100, 0, 100)}%"></span></div>
+    <div class="row between small muted" style="margin-top:14px"><span>⛰️ Trilha de ${P.length} dias · faltam ${Math.max(0, P.length - n)}</span><span>❄️ ${S.freezes} · ${S.profile.hardMode ? '💀 Difícil' : `meta ${Math.round(threshold() * 100)}%`}</span></div>
+    <button data-a="tab" data-tab="progresso" style="display:block;width:100%" aria-label="Ver a trilha">${ridgeSVG(clamp(n, 1, P.length), P.length)}</button>
   </div>
   ${weekStrip(d)}
   ${isToday && S.moods[t] === undefined ? `<div class="card tight mood-card"><p class="small muted">Como você está hoje?</p><div class="row">${MOODS.map((e, i) => `<button class="chip grow" data-a="mood-day" data-v="${i}" aria-label="Humor ${i + 1}">${e}</button>`).join('')}</div></div>` : ''}
   ${isToday ? `<div class="timebar"><span class="small grow">⏱️ ~${mins} min de missões · ideal até ~${budget} min${isWorkday(d) ? ' (dia de trabalho)' : ' (folga)'}${mins > budget * 1.25 && !rec.light ? ' · <b style="color:var(--gold)">pesado</b>' : ''}</span><button class="btn sm ${rec.light ? 'primary' : ''}" data-a="light">${rec.light ? '😮‍💨 Dia corrido' : 'Dia corrido?'}</button></div>` : ''}
   ${isToday && rec.light ? '<p class="muted small" style="margin:6px 2px 0">Tudo na versão mínima e as missões longas saem de hoje. Fazer o mínimo também conta. 💪</p>' : ''}
+  ${nowCard}
   ${groups || '<div class="card muted" style="margin-top:14px">Nenhuma missão. Adicione uma abaixo.</div>'}
   ${isToday ? `<div class="row" style="margin-top:16px"><button class="btn grow" data-a="new-quest">＋ Missão</button><button class="btn grow" data-a="open" data-sub="travado">🤔 Travado?</button></div><div class="row" style="margin-top:10px"><button class="btn grow" data-a="open" data-sub="sos">🫂 Dia ruim</button>${S.fin ? `<button class="btn grow" data-a="sp-add">💸 Gasto</button>` : ""}</div>` : `<button class="btn block" style="margin-top:16px" data-a="day-today">Voltar para hoje</button>`}
   <div class="section-title"><h3>Atalhos</h3></div>
   <div class="grid-3">
-    <button class="tool" data-a="open" data-sub="foco"><span class="emoji">⏱️</span><b class="small">Foco</b></button>
-    <button class="tool" data-a="open" data-sub="${S.fin ? 'financas' : 'meditacao'}"><span class="emoji">${S.fin ? '💰' : '🧘'}</span><b class="small">${S.fin ? 'Finanças' : 'Meditar'}</b></button>
-    <button class="tool" data-a="open" data-sub="diario"><span class="emoji">📓</span><b class="small">Diário</b></button>
+    <button class="tool" data-a="open" data-sub="foco" style="--tc:#4f8cff"><span class="tic">${ic("timer")}</span><b class="small">Foco</b></button>
+    <button class="tool" data-a="open" data-sub="${S.fin ? "financas" : "meditacao"}" style="--tc:${S.fin ? "#e6c34a" : "#b98cff"}"><span class="tic">${ic(S.fin ? "wallet" : "lotus")}</span><b class="small">${S.fin ? 'Finanças' : 'Meditar'}</b></button>
+    <button class="tool" data-a="open" data-sub="diario" style="--tc:#ff6fae"><span class="tic">${ic("note")}</span><b class="small">Diário</b></button>
   </div>`;
 }
 
@@ -718,21 +877,22 @@ const cardHTML = c => `<div class="mcard ${c.r}"><div class="row between small">
 /* ---------- Ferramentas ---------- */
 function viewTools() {
   const tools = [
-    ['foco', '⏱️', 'Timer de foco', 'Pomodoro e blocos de foco'],
-    ['meditacao', '🧘', 'Meditação', 'Respiração guiada'],
-    ['diario', '📓', 'Diário', 'Escreva ou dite'],
-    ['treino', '🏋️', 'Treino', 'Registre séries e cargas'],
-    ['calorias', '🍽️', 'Calorias', 'Contador e macros'],
-    ['livros', '📚', 'Livros', 'Ideias-chave em 5 min'],
-    ['tela', '📵', 'Tempo de tela', 'Registro e detox'],
-    ['lembretes', '⏰', 'Lembretes', 'Alarmes no Calendário'],
-    ['travado', '🤔', 'Travado?', 'Destrave um hábito'],
-    ['cartas', '🃏', 'Cartas', `${S.cards.length}/${CARDS.length} coletadas`],
-    ['rotina', '🌱', 'Montar rotina', 'Missões prontas'],
-    ['financas', '💰', 'Finanças', S.fin ? FIN_MODES[S.fin.mode].name : 'Dívidas e metas'],
+    ['foco', 'timer', '#4f8cff', 'Timer de foco', 'Pomodoro e blocos de foco'],
+    ['meditacao', 'lotus', '#b98cff', 'Meditação', 'Respiração guiada'],
+    ['diario', 'note', '#ff6fae', 'Diário', 'Escreva ou dite'],
+    ['treino', 'dumbbell', '#ff8a3d', 'Treino', 'Treinos prontos e registro'],
+    ['livros', 'book', '#f4b740', 'Livros', S.reading ? `Lendo: ${S.reading.t}` : 'Livro atual e resumos'],
+    ['financas', 'wallet', '#e6c34a', 'Finanças', S.fin ? FIN_MODES[S.fin.mode].name : 'Dívidas e metas'],
+    ['calorias', 'food', '#7bd389', 'Calorias', 'Contador e macros'],
+    ['tela', 'phoneoff', '#ff6b8a', 'Tempo de tela', 'Registro e detox'],
+    ['rotina', 'sprout', '#2fd29b', 'Montar rotina', 'Missões prontas'],
+    ['lembretes', 'bell', '#3ab7ff', 'Lembretes', 'Notificações e alarmes'],
+    ['sos', 'heart', '#ff6fae', 'Dia ruim', 'Apoio rápido'],
+    ['travado', 'help', '#9aa3ae', 'Travado?', 'Destrave um hábito'],
+    ['cartas', 'cards', '#a98bff', 'Cartas', `${S.cards.length}/${CARDS.length} coletadas`],
   ];
-  return `${header('Ferramentas', false)}<div class="grid">${tools.map(([id, e, n, d]) =>
-    `<button class="tool" data-a="open" data-sub="${id}"><span class="emoji">${e}</span><b>${n}</b><span class="muted small">${d}</span></button>`).join('')}</div>`;
+  return `${header('Ferramentas', false)}<div class="grid">${tools.map(([id, icn, col, n, d]) =>
+    `<button class="tool" data-a="open" data-sub="${id}" style="--tc:${col}"><span class="tic">${ic(icn)}</span><b>${n}</b><span class="muted small">${esc(d)}</span></button>`).join('')}</div>`;
 }
 
 /* Timer de foco */
@@ -1100,9 +1260,15 @@ function viewProgresso() {
     }
     return { a, pct: tot ? Math.round(ok / tot * 100) : 0 };
   });
-  const xpDays = last.map(d => dayRec(d).xp || 0), xpMax = Math.max(10, ...xpDays);
+  const xpDays = last.map(d => dayRec(d).xp || 0);
+  const nextMark = Math.min(P.length, Math.ceil(nToday / 7) * 7 === nToday ? nToday + 7 : Math.ceil(nToday / 7) * 7);
   return `${header('Progresso', false)}
-  <div class="grid">
+  <div class="card" style="padding:14px 14px 12px">
+    <div class="row between"><div><p class="muted small">Sua trilha</p><h3>Dia ${nToday} de ${P.length}</h3></div><button class="btn sm" data-a="share">${ic('share')} Compartilhar</button></div>
+    ${mountainSVG(nToday, P.length)}
+    <div class="mt-legend small muted"><span>${nToday >= P.length ? '🏁 Cume alcançado!' : `Próximo marco: dia ${nextMark}`}</span><span>⛳ faltam ${Math.max(0, P.length - nToday)} dias</span></div>
+  </div>
+  <div class="grid" style="margin-top:12px">
     <div class="stat"><b>${li.level}</b><span class="muted small">nível</span></div>
     <div class="stat"><b>${S.xp}</b><span class="muted small">XP total</span></div>
     <div class="stat"><b>🔥 ${currentStreak()}</b><span class="muted small">sequência</span></div>
@@ -1113,11 +1279,11 @@ function viewProgresso() {
   <div class="section-title"><h3>Mapa dos ${P.length} dias</h3><span class="muted small">dia ${nToday}</span></div>
   <div class="card"><div class="heat">${heat}</div><p class="muted small" style="margin-top:10px">Verde forte = sequência mantida · azul = congelado</p></div>
   <div class="section-title"><h3>Conclusão por dia</h3><span class="muted small">últimos 14 dias</span></div>
-  <div class="card"><div class="bars">${last.map(d => { const r = ratio(d); return `<span class="${r ? '' : 'zero'}" style="height:${r * 100}%"></span>`; }).join('')}</div></div>
+  <div class="card">${barChart(last, last.map(d => Math.round(ratio(d) * 100)), { max: 100, goal: Math.round(threshold() * 100), unit: '%' })}</div>
   <div class="section-title"><h3>XP por dia</h3></div>
-  <div class="card"><div class="bars">${xpDays.map(v => `<span class="${v ? '' : 'zero'}" style="height:${v / xpMax * 100}%;background:var(--gold)"></span>`).join('')}</div></div>
+  <div class="card">${barChart(last, xpDays, { color: 'var(--gold)', unit: ' XP' })}</div>
   <div class="section-title"><h3>Por área</h3></div>
-  <div class="card stack">${areaStats.map(s => `<div><div class="row between small"><span>${AREAS[s.a].icon} ${AREAS[s.a].name}</span><b>${s.pct}%</b></div><div class="progress" style="margin-top:6px"><span style="width:${s.pct}%"></span></div></div>`).join('')}</div>
+  <div class="card stack">${areaStats.map(s => `<div><div class="row between small"><span>${AREAS[s.a].icon} ${AREAS[s.a].name}</span><b>${s.pct}%</b></div><div class="progress" style="margin-top:6px"><span style="width:${s.pct}%;background:${areaColor(s.a)}"></span></div></div>`).join('')}</div>
   ${moodHTML()}
   ${(() => { const tp = {}; S.focus.forEach(x => { if (x.topic) tp[x.topic] = (tp[x.topic] || 0) + x.min; }); const arr = Object.entries(tp).sort((a, b) => b[1] - a[1]); if (!arr.length) return ''; const mx = arr[0][1];
     return `<div class="section-title"><h3>Foco por assunto</h3></div><div class="card stack">${arr.map(([k, v]) => `<div><div class="row between small"><span>🎓 ${esc(k)}</span><b>${v >= 60 ? `${Math.floor(v / 60)}h${v % 60 ? ' ' + (v % 60) + 'min' : ''}` : v + ' min'}</b></div><div class="progress thin" style="margin-top:4px"><span style="width:${v / mx * 100}%"></span></div></div>`).join('')}</div>`; })()}
@@ -1130,6 +1296,14 @@ function viewProgresso() {
     <div class="stat"><b>${S.booksRead.length}</b><span class="muted small">livros lidos</span></div>
     <div class="stat"><b>${S.stats.penalties}</b><span class="muted small">penalidades</span></div>
   </div>`;
+}
+
+// Gráfico de barras com dia da semana embaixo, linha de meta e valor ao tocar.
+function barChart(days, vals, { max, goal, color, unit = '' } = {}) {
+  const t = today(), mx = max || Math.max(10, ...vals);
+  return `<div class="chart">${goal ? `<div class="goal" style="bottom:calc(${goal / mx * 120}px + 22px)"><b>meta ${goal}${unit}</b></div>` : ''}
+    <div class="bars">${vals.map((v, i) => `<span class="${v ? '' : 'zero'}" style="height:${Math.max(2, v / mx * 100)}%;${color && v ? `background:${color}` : ''}" data-a="bar" data-t="${esc(fmtDate(days[i]))}: ${v}${unit}"></span>`).join('')}</div>
+    <div class="labels">${days.map(d => `<span class="${d === t ? 't' : ''}">${'DSTQQSS'[parseD(d).getDay()]}</span>`).join('')}</div></div>`;
 }
 
 /* ---------- Loja ---------- */
@@ -1159,7 +1333,8 @@ function viewPerfil() {
     <div class="avatar frame-${frame}" style="margin:0 auto">${esc((S.profile.name[0] || '?').toUpperCase())}</div>
     <h2>${esc(S.profile.name)}</h2><p class="muted">Nível ${li.level} · Rank ${rank.name}</p>
     <div class="progress gold"><span style="width:${li.cur / li.need * 100}%"></span></div><p class="muted small">${li.cur}/${li.need} XP para o nível ${li.level + 1}</p>
-    <div class="row" style="justify-content:center;gap:6px">${RANKS.map(r => `<span class="chip ${li.level >= r.min ? 'on' : ''}" style="padding:4px 8px;font-size:11px">${r.name}</span>`).join('')}</div>
+    <div class="ranks">${RANKS.map(r => `<div class="rk ${li.level >= r.min ? '' : 'off'}">${medalSVG(r, r === rank ? 44 : 34)}<span>${r.name}</span><span>nv ${r.min}</span></div>`).join('')}</div>
+    <button class="btn block" data-a="share">${ic('share')} Compartilhar meu progresso</button>
   </div>
   <div class="section-title"><h3>Conquistas</h3><span class="muted small">${S.achievements.length}/${ACHIEVEMENTS.length}</span></div>
   <div class="grid-3">${ACHIEVEMENTS.map(a => { const on = S.achievements.includes(a.id);
@@ -1199,6 +1374,8 @@ function viewConfig() {
   <div class="card stack"><p class="small muted">Horas por dia</p><div class="row wrap">${WORK_OPTS.map(([h]) => `<button class="chip ${workHours() === h ? 'on' : ''}" data-a="cf-work" data-v="${h}">${h ? h + (h === 10 ? 'h+' : 'h') : 'Não trabalho'}</button>`).join('')}</div>
     <p class="small muted">Dias de trabalho</p><div class="row wrap">${[1, 2, 3, 4, 5, 6, 0].map(x => `<button class="chip ${workDays().includes(x) ? 'on' : ''}" data-a="cf-wday" data-v="${x}">${WEEKDAYS[x]}</button>`).join('')}</div>
     <p class="small muted">Tempo livre estimado para missões: ~${budgetFor(true)} min em dia de trabalho e ~${budgetFor(false)} min em dia de folga.</p></div>
+  <div class="section-title"><h3>Aparência</h3></div>
+  <div class="card row">${[["dark", "🌙 Escuro"], ["light", "☀️ Claro"], ["auto", "📱 Automático"]].map(([k, l]) => `<button class="chip grow ${(S.mode || "dark") === k ? "on" : ""}" data-a="mode" data-v="${k}" style="justify-content:center">${l}</button>`).join("")}</div>
   <div class="section-title"><h3>Dificuldade</h3></div>
   <div class="card row"><div class="grow"><b>💀 Modo Difícil</b><p class="muted small">Exige 100% das missões. Dia perdido: −50 XP e −25 moedas.</p></div>
     <label class="switch"><input type="checkbox" ${p.hardMode ? 'checked' : ''} data-c="cf-hard"><span></span></label></div>
@@ -1245,6 +1422,10 @@ const actions = {
     closeModal(); render(); scrollTo(0, 0);
   },
   'goto': el => { UI.viewDate = el.dataset.d; render(); },
+  'slot-open': el => { UI.openSlots = UI.openSlots || {}; UI.openSlots[el.dataset.k] = !UI.openSlots[el.dataset.k]; render(); },
+  'share': () => shareCard().catch(() => toast('Não foi possível gerar a imagem')),
+  'bar': el => toast(el.dataset.t),
+  'mode': el => { S.mode = el.dataset.v; commit(); },
   'undo': () => { const f = UI.undo; document.querySelectorAll('.toast').forEach(t => t.remove()); UI.undo = null; if (f) f(); },
   'boost': el => { S.boostAsk = false; if (el.dataset.v === '1') { S.program.weekOffset = (S.program.weekOffset || 0) + 1; toast('🚀 Missões um nível acima. Bora!'); } commit(); },
   'mood-day': el => { S.moods[today()] = +el.dataset.v; UI.mood = +el.dataset.v; commit(); toast(+el.dataset.v <= 1 ? 'Dia difícil? Tem o botão 🫂 Dia ruim aqui embaixo.' : 'Humor registrado'); },
@@ -1608,4 +1789,6 @@ try { navigator.storage && navigator.storage.persist && navigator.storage.persis
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 
 render();
+matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", () => { if (S.mode === "auto") applyMode(); });
+setTimeout(() => { const s = $("#splash"); if (s) { s.classList.add("out"); setTimeout(() => s.remove(), 400); } }, 300);
 onResume();
