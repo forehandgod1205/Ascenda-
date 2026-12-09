@@ -71,7 +71,7 @@ const LIBRARY = [
 
   // Plano pessoal: tênis, Claude, projeto de renda extra, conhecimento geral
   { k: 'tenis-forca', area: 'tenis', m: [30, 5, 60, 15], tpl: m => `Força para o tênis: ${m} min (treino pronto)`, link: 'treino', days: [1, 3, 5] },
-  { k: 'tenis-jogar', area: 'tenis', t: 'Jogar ou bater bola de tênis', min: 60, d: 3, days: [2, 4, 6] },
+  { k: 'tenis-jogar', area: 'tenis', t: 'Jogar ou bater bola de tênis', min: 60, d: 3, days: [2, 4, 6], link: 'tenis' },
   { k: 'tenis-mob', area: 'tenis', t: 'Mobilidade de ombro, quadril e tornozelo (10 min)', min: 10, days: [0, 2, 4, 6] },
   { k: 'claude-estudo', area: 'claude', m: [20, 5, 60, 10], tpl: m => `Aprender sobre o Claude: ${m} min (testar, ler, assistir)`, link: 'foco', days: [1, 2, 3, 4, 5] },
   { k: 'projeto-passo', area: 'projeto', m: [30, 5, 90, 15], tpl: m => `Projeto: ${m} min em “${typeof nextStep === 'function' ? nextStep() : 'próximo passo'}”`, link: 'projeto', days: [1, 2, 3, 4, 5, 6] },
@@ -361,6 +361,8 @@ const ACHIEVEMENTS = [
   { id: 'debt1', icon: '💳', name: 'Uma a menos', desc: 'Quite uma dívida', test: s => !!s.fin && s.fin.debts.some(x => x.total > 0 && x.paid >= x.total) },
   { id: 'save4', icon: '🐷', name: 'Cofrinho', desc: 'Guarde dinheiro em 4 semanas diferentes', test: s => !!s.fin && new Set(s.fin.saves.map(x => weekStart(x.date))).size >= 4 },
   { id: 'book1', icon: '📕', name: 'Livro fechado', desc: 'Termine de ler um livro de verdade', test: s => (s.booksDone || []).length >= 1 },
+  { id: 'win1', icon: '🎾', name: 'Primeira vitória', desc: 'Registre uma vitória no tênis', test: s => (s.tennis || []).some(x => x.res === 'V') },
+  { id: 'boss1', icon: '👹', name: 'Caçador de chefões', desc: 'Derrote um chefão da semana', test: s => (s.bossWins || 0) >= 1 },
   { id: 'hard', icon: '💀', name: 'Sem desculpas', desc: 'Ative o Modo Difícil', test: s => s.profile.hardMode },
 ];
 
@@ -433,3 +435,13 @@ const SLIPS = {
   bebida: { icon: '🍺', name: 'Bebi', unit: 'dose', units: 'doses', clean: 'sem beber', cost: k => k <= 2 ? 10 : 20 * (k - 1) },
 };
 const CLEAN_MILESTONES = [[1, 10], [3, 30], [7, 70], [14, 150], [30, 300], [60, 600]];
+
+// Atributos do personagem: cada área alimenta um atributo, que tem nível próprio.
+const ATTRS = [
+  { id: 'forca', name: 'Força', icon: '💪', color: '#ff7a45', areas: ['treino', 'exercicio'] },
+  { id: 'tenis', name: 'Tênis', icon: '🎾', color: '#d4e63a', areas: ['tenis'] },
+  { id: 'mente', name: 'Mente', icon: '🧠', color: '#b98cff', areas: ['mente', 'sono', 'tela', 'coracao', 'banho'] },
+  { id: 'saber', name: 'Conhecimento', icon: '📚', color: '#4f8cff', areas: ['leitura', 'estudo', 'aprender', 'mundo', 'claude'] },
+  { id: 'disc', name: 'Disciplina', icon: '🔥', color: '#ff5f5f', areas: ['casa', 'agua', 'social', 'custom'] },
+  { id: 'grana', name: 'Finanças', icon: '💰', color: '#e6c34a', areas: ['grana', 'projeto'] },
+];

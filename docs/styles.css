@@ -431,3 +431,13 @@ h1 { font-weight: 800; } h2, h3 { font-weight: 700; }
 .ach .ai { font-size: 26px; }
 .ach b { display: block; font-size: 12px; margin-top: 4px; }
 .ach span { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+/* ---------- v9: chefão, baú, tênis ---------- */
+.boss { display: flex; gap: 12px; align-items: flex-start; margin-top: 18px; padding: 14px; border-radius: 16px; background: linear-gradient(135deg, color-mix(in srgb, var(--hard) 14%, var(--surface)), var(--surface) 70%); border: 1px solid color-mix(in srgb, var(--hard) 40%, var(--line)); }
+.boss.won { background: linear-gradient(135deg, color-mix(in srgb, var(--gold) 16%, var(--surface)), var(--surface) 70%); border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); }
+.boss .bi { font-size: 30px; line-height: 1; }
+.res { width: 24px; height: 24px; border-radius: 7px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 800; }
+.res.V { background: color-mix(in srgb, var(--accent) 25%, var(--surface-2)); color: var(--accent); }
+.res.D { background: color-mix(in srgb, var(--danger) 20%, var(--surface-2)); color: var(--danger); }
+.chest-open { font-size: 40px; animation: chest .6s ease-out; opacity: .5; }
+@keyframes chest { 0% { transform: scale(1.6) rotate(0); opacity: 1; } 30% { transform: scale(1.6) rotate(-12deg); } 60% { transform: scale(1.6) rotate(12deg); } 100% { transform: scale(1) rotate(0); opacity: .5; } }

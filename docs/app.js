@@ -69,6 +69,7 @@ const ICONS = {
   money: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9.5v5M18 9.5v5"/>',
   share: '<path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  ball: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6c3 3 3 9.8 0 12.8M18.4 5.6c-3 3-3 9.8 0 12.8"/>',
 };
 const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 const LOGO_PATHS = { back: 'M60 400 L196 196 L262 290 L236 400 Z M300 300 L360 220 L452 400 L330 400 Z', main: 'M110 400 L256 128 L402 400 L336 400 L256 250 L176 400 Z', snow: 'M256 128 L286 184 L226 184 Z' };
@@ -140,11 +141,11 @@ function confetti(n = 90) {
   document.body.appendChild(box); setTimeout(() => box.remove(), 3800);
 }
 let achQueue = 0;
-function achPop(a) {
+function achPop(a, label = "Conquista desbloqueada", suffix = " · +30 🪙") {
   const delay = 500 + achQueue++ * 3400;
   setTimeout(() => {
     const el = document.createElement('div'); el.className = 'ach-pop';
-    el.innerHTML = `<div class="ai">${a.icon}</div><div><small>Conquista desbloqueada</small><b>${esc(a.name)}</b><p class="muted small">${esc(a.desc)} · +30 🪙</p></div>`;
+    el.innerHTML = `<div class="ai">${a.icon}</div><div><small>${label}</small><b>${esc(a.name)}</b><p class="muted small">${esc(a.desc)}${suffix}</p></div>`;
     document.body.appendChild(el); vibrate(30); setTimeout(() => { el.remove(); achQueue = Math.max(0, achQueue - 1); }, 3200);
   }, delay);
 }
@@ -201,7 +202,7 @@ function blank() {
     theme: 'esmeralda', ownedThemes: ['esmeralda'], frame: null, ownedFrames: [],
     achievements: [], stats: { questsDone: 0, penalties: 0 }, reminders: null,
     lastReview: null, installDismissed: false, lastBackup: null, easeAll: null, boostAsk: false, boostAsked: null,
-    moods: {}, reading: null, readLog: [], booksDone: [], focusTopic: '', mode: 'dark', project: null, goalT: {}, why: '', planApplied: false,
+    moods: {}, reading: null, readLog: [], booksDone: [], focusTopic: '', mode: 'dark', project: null, goalT: {}, why: '', planApplied: false, attrs: null, boss: null, bossWins: 0, chests: 0, vouchers: [], tennis: [],
   };
 }
 let S;
@@ -365,11 +366,11 @@ function setQuest(id, value) {
   const was = isDone(q, rec);
   rec.done[id] = value;
   const now = isDone(q, rec);
-  if (now && !was) { gain(q.xp); S.stats.questsDone++; vibrate(); UI.justDone = id; floatXP(`+${q.xp} XP`); }
-  if (!now && was) { gain(-q.xp); S.stats.questsDone = Math.max(0, S.stats.questsDone - 1); }
+  if (now && !was) { gain(q.xp); addAttr(attrOfQ(q), q.xp); S.stats.questsDone++; vibrate(); UI.justDone = id; floatXP(`+${q.xp} XP`); }
+  if (!now && was) { gain(-q.xp); addAttr(attrOfQ(q), -q.xp, true); S.stats.questsDone = Math.max(0, S.stats.questsDone - 1); }
   if (ratio(d) === 1 && !rec.bonus) {
-    rec.bonus = true; S.coins += 25;
-    setTimeout(() => celebrate('Dia perfeito!', 'Todas as missões concluídas. +25 🪙'), 200);
+    rec.bonus = true; S.coins += 25; addAttr('disc', 20); const chest = Math.random() < 0.35; if (chest) S.chests++;
+    setTimeout(() => celebrate('Dia perfeito!', 'Todas as missões concluídas. +25 🪙' + (chest ? ' E caiu um baú surpresa!' : ''), null, chest), 200);
   }
   commit();
 }
@@ -422,7 +423,7 @@ function checkAchievements() {
   }
 }
 
-function commit() { checkAchievements(); save(); render(); }
+function commit() { checkAchievements(); bossCheck(); save(); render(); }
 
 /* ---------- Feedback ---------- */
 let toastTimer;
@@ -452,11 +453,12 @@ function beep() {
     });
   } catch { }
 }
-function celebrate(title, text, rank) {
+function celebrate(title, text, rank, chest) {
   confetti(); vibrate(60);
   openModal(`<div class="center stack-lg" style="padding:12px 0">
     ${rank ? `<div class="levelup" style="position:relative;height:190px;display:grid;place-items:center"><div class="rays"></div>${medalSVG(rank, 120)}</div>` : '<div style="font-size:64px">🏆</div>'}
     <h1>${esc(title)}</h1><p class="muted">${esc(text)}</p>
+    ${chest && S.chests ? `<button class="btn primary block" data-a="chest-open">🎁 Abrir o baú agora</button>` : ""}
     <button class="btn primary block" data-a="close">Continuar</button></div>`);
 }
 
@@ -479,7 +481,7 @@ function render() {
   if (!S.profile) { app.className = 'no-nav'; app.innerHTML = viewOnboarding(); $('#nav').innerHTML = ''; return; }
   app.className = '';
   const views = { hoje: viewHoje, ferramentas: viewTools, progresso: viewProgresso, loja: viewLoja, perfil: viewPerfil };
-  const subs = { foco: viewFoco, meditacao: viewMeditacao, diario: viewDiario, treino: viewTreino, calorias: viewCalorias, livros: viewLivros, tela: viewTela, lembretes: viewLembretes, travado: viewTravado, cartas: viewCartas, config: viewConfig, missoes: viewMissoes, rotina: viewRotina, financas: viewFinancas, sos: viewSOS, metas: viewMetas, projeto: viewProjeto };
+  const subs = { foco: viewFoco, meditacao: viewMeditacao, diario: viewDiario, treino: viewTreino, calorias: viewCalorias, livros: viewLivros, tela: viewTela, lembretes: viewLembretes, travado: viewTravado, cartas: viewCartas, config: viewConfig, missoes: viewMissoes, rotina: viewRotina, financas: viewFinancas, sos: viewSOS, metas: viewMetas, projeto: viewProjeto, tenis: viewTenis };
   app.innerHTML = UI.sub ? subs[UI.sub]() : views[UI.tab]();
   UI.justDone = null; // a animação de "concluída" roda só uma vez
   const tabs = [['hoje', 'home', 'Hoje'], ['ferramentas', 'grid', 'Ferramentas'], ['progresso', 'trend', 'Progresso'], ['loja', 'bag', 'Loja'], ['perfil', 'user', 'Perfil']];
@@ -649,6 +651,7 @@ function viewHoje() {
   ${nowCard}
   ${groups || '<div class="card muted" style="margin-top:14px">Nenhuma missão. Adicione uma abaixo.</div>'}
   ${isToday ? `<div class="row" style="margin-top:16px"><button class="btn grow" data-a="new-quest">＋ Missão</button><button class="btn grow" data-a="open" data-sub="travado">🤔 Travado?</button></div><div class="row" style="margin-top:10px"><button class="btn grow" data-a="open" data-sub="sos">🫂 Dia ruim</button>${S.fin ? `<button class="btn grow" data-a="sp-add">💸 Gasto</button>` : ""}</div>` : `<button class="btn block" style="margin-top:16px" data-a="day-today">Voltar para hoje</button>`}
+  ${isToday ? bossCard() : ""}
   ${isToday ? slipsCard() : ""}
   ${S.planApplied ? goalsCard() : ""}
   <div class="section-title"><h3>Atalhos</h3></div>
@@ -894,6 +897,7 @@ function viewTools() {
     ['rotina', 'sprout', '#2fd29b', 'Montar rotina', 'Missões prontas'],
     ['lembretes', 'bell', '#3ab7ff', 'Lembretes', 'Notificações e alarmes'],
     ['sos', 'heart', '#ff6fae', 'Dia ruim', 'Apoio rápido'],
+    ['tenis', 'ball', '#d4e63a', 'Diário de tênis', S.tennis.length ? `${S.tennis.length} registros` : 'Jogos, placar e evolução'],
     ['travado', 'help', '#9aa3ae', 'Travado?', 'Destrave um hábito'],
     ['cartas', 'cards', '#a98bff', 'Cartas', `${S.cards.length}/${CARDS.length} coletadas`],
   ];
@@ -1449,6 +1453,139 @@ function barChart(days, vals, { max, goal, color, unit = '' } = {}) {
     <div class="labels">${days.map(d => `<span class="${d === t ? 't' : ''}">${'DSTQQSS'[parseD(d).getDay()]}</span>`).join('')}</div></div>`;
 }
 
+/* ---------- Atributos do personagem ---------- */
+const attrOf = area => (ATTRS.find(a => a.areas.includes(area)) || ATTRS.find(a => a.id === 'disc')).id;
+// Algumas missões alimentam um atributo diferente da área (força para o tênis conta como Força).
+const QUEST_ATTR = { 'p-tenis-forca': 'forca', 'p-treino-forca': 'forca' };
+const attrOfQ = q => QUEST_ATTR[q.id] || attrOf(q.area);
+function attrLevel(xp) { let L = 1, need = 60, rest = xp; while (rest >= need) { rest -= need; L++; need = 60 + 30 * (L - 1); } return { L, cur: rest, need }; }
+function ensureAttrs() {
+  if (S.attrs) return;
+  // Primeira vez: calcula a partir do histórico.
+  S.attrs = Object.fromEntries(ATTRS.map(a => [a.id, 0]));
+  try {
+    for (const d of Object.keys(S.days)) { const rec = dayRec(d); for (const q of questsFor(d)) if (isDone(q, rec)) S.attrs[attrOfQ(q)] += q.xp; if (rec.bonus) S.attrs.disc += 20; }
+    if (S.project) S.attrs.grana += 25 * S.project.steps.filter(x => x.done).length;
+  } catch { }
+}
+function addAttr(id, xp, silent) {
+  ensureAttrs();
+  const a = ATTRS.find(x => x.id === id), before = attrLevel(S.attrs[id]).L;
+  S.attrs[id] = Math.max(0, (S.attrs[id] || 0) + xp);
+  const after = attrLevel(S.attrs[id]).L;
+  if (!silent && after > before) achPop({ icon: a.icon, name: `${a.name} nível ${after}`, desc: 'Seu personagem ficou mais forte' }, 'Atributo subiu', '');
+}
+// Radar hexagonal com o nível de cada atributo.
+function radarSVG() {
+  ensureAttrs();
+  const lv = ATTRS.map(a => attrLevel(S.attrs[a.id]).L), mx = Math.max(5, ...lv) + 1, cx = 130, cy = 112, R = 78;
+  const pt = (i, r) => { const t = -Math.PI / 2 + i * Math.PI / 3; return [cx + r * Math.cos(t), cy + r * Math.sin(t)]; };
+  const ring = f => ATTRS.map((_, i) => pt(i, R * f).map(v => v.toFixed(1)).join(',')).join(' ');
+  return `<svg viewBox="0 0 260 228" style="width:100%;max-width:340px;display:block;margin:0 auto" role="img" aria-label="Atributos">
+    ${[.25, .5, .75, 1].map(f => `<polygon points="${ring(f)}" fill="none" stroke="var(--line)" stroke-width="1"/>`).join('')}
+    ${ATTRS.map((_, i) => { const p = pt(i, R); return `<line x1="${cx}" y1="${cy}" x2="${p[0]}" y2="${p[1]}" stroke="var(--line)"/>`; }).join('')}
+    <polygon points="${ATTRS.map((_, i) => pt(i, R * Math.max(.08, lv[i] / mx)).map(v => v.toFixed(1)).join(',')).join(' ')}" style="fill:color-mix(in srgb, var(--accent) 30%, transparent)" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>
+    ${ATTRS.map((a, i) => { const p = pt(i, R + 24); return `<text x="${p[0]}" y="${p[1] - 2}" text-anchor="middle" font-size="16">${a.icon}</text><text x="${p[0]}" y="${p[1] + 14}" text-anchor="middle" font-size="11" font-weight="800" fill="var(--text)" font-family="Outfit, sans-serif">${lv[i]}</text>`; }).join('')}
+  </svg>`;
+}
+function attrsCard() {
+  ensureAttrs();
+  return `<div class="card" style="margin-top:12px"><div class="row between"><h3>⚔️ Seu personagem</h3><span class="muted small">sobe com as missões</span></div>
+    ${radarSVG()}
+    <div class="stack" style="margin-top:4px">${ATTRS.map(a => { const l = attrLevel(S.attrs[a.id]);
+      return `<div><div class="row between small"><span>${a.icon} ${a.name}</span><span class="muted">nível <b style="color:var(--text)">${l.L}</b> · ${l.cur}/${l.need}</span></div><div class="progress thin" style="margin-top:4px"><span style="width:${l.cur / l.need * 100}%;background:${a.color}"></span></div></div>`; }).join('')}</div></div>`;
+}
+
+/* ---------- Chefão da semana ---------- */
+const inWeek = () => { const a = weekStart(today()); return [a, addDays(a, 6)]; };
+const daysIn = (a, b) => Object.keys(S.days).filter(d => d >= a && d <= b);
+const countDone = (ids, a, b) => daysIn(a, b).filter(d => ids.some(id => dayRec(d).done[id])).length;
+const BOSSES = {
+  tenis: { attr: 'tenis', icon: '🎾', t: 'Jogar tênis 3 vezes', target: 3, prog: (a, b) => Math.max(countDone(['p-tenis-jogar'], a, b), new Set(S.tennis.filter(x => x.date >= a && x.date <= b).map(x => x.date)).size), ok: () => S.extra.includes('tenis-jogar') || S.tennis.length },
+  forca: { attr: 'forca', icon: '💪', t: 'Fazer 3 treinos de força', target: 3, prog: (a, b) => countDone(['p-tenis-forca', 'p-treino-forca', 'ex-mover'], a, b) },
+  ler: { attr: 'saber', icon: '📚', t: 'Ler 70 páginas', target: 70, prog: (a, b) => sum(S.readLog.filter(x => x.date >= a && x.date <= b), 'p'), ok: () => !!S.reading },
+  saber: { attr: 'saber', icon: '🌍', t: 'Aprender algo novo em 5 dias', target: 5, prog: (a, b) => countDone(['p-mundo-algo', 'p-claude-estudo', 'p-estudo-bloco'], a, b), ok: () => S.extra.some(k => ['mundo-algo', 'claude-estudo', 'estudo-bloco'].includes(k)) },
+  projeto: { attr: 'grana', icon: '🚀', t: 'Avançar 2 passos no projeto', target: 2, prog: (a, b) => S.project ? S.project.steps.filter(x => x.done && x.at >= a && x.at <= b).length : 0, ok: () => !!S.project && S.project.steps.some(x => !x.done) },
+  diario: { attr: 'mente', icon: '📓', t: 'Escrever no diário em 4 dias', target: 4, prog: (a, b) => new Set(S.journal.filter(x => x.date >= a && x.date <= b).map(x => x.date).concat(daysIn(a, b).filter(d => dayRec(d).done['mente-diario']))).size },
+  pod: { attr: 'mente', icon: '💨', t: 'Semana inteira sem pod', target: 7, prog: (a, b) => S.slips.some(x => x.type === 'pod' && x.date >= a && x.date <= b) ? -1 : Math.min(7, diffDays(a, today()) + 1), ok: () => S.slipTrack && S.slipTrack.pod },
+  disc: { attr: 'disc', icon: '🔥', t: 'Fechar 5 dias na meta', target: 5, prog: (a, b) => daysIn(a, b).filter(d => ratio(d) >= threshold()).length },
+};
+function pickBoss() {
+  ensureAttrs();
+  const order = [...ATTRS].sort((x, y) => S.attrs[x.id] - S.attrs[y.id]).map(a => a.id), last = S.boss && S.boss.key;
+  for (const at of order) { const k = Object.keys(BOSSES).find(k => BOSSES[k].attr === at && k !== last && (!BOSSES[k].ok || BOSSES[k].ok())); if (k) return k; }
+  return last === 'disc' ? 'forca' : 'disc';
+}
+function bossNow() {
+  if (!S.program) return null;
+  const [a] = inWeek();
+  if (!S.boss || S.boss.week !== a) S.boss = { week: a, key: pickBoss(), won: false };
+  return S.boss;
+}
+function bossCheck() {
+  const B = bossNow(); if (!B || B.won) return;
+  const D = BOSSES[B.key], [a, b] = inWeek();
+  if (D.prog(a, b) >= D.target && (B.key !== 'pod' || today() === b)) {
+    B.won = true; S.bossWins = (S.bossWins || 0) + 1; S.coins += 150; S.chests++; gain(80); addAttr(D.attr, 50, true);
+    setTimeout(() => celebrate('Chefão derrotado! 👹', `${D.t}. +150 🪙, +80 XP e um baú surpresa.`, null, true), 250);
+  }
+}
+function bossCard() {
+  const B = bossNow(); if (!B) return '';
+  const D = BOSSES[B.key], [a, b] = inWeek(), p = D.prog(a, b), left = diffDays(today(), b);
+  const failed = p < 0, pct = failed ? 0 : Math.min(100, p / D.target * 100);
+  return `<div class="boss ${B.won ? 'won' : ''}"><span class="bi">${B.won ? '🏆' : '👹'}</span><div class="grow">
+    <div class="row between"><b class="small">Chefão da semana</b><span class="muted small">${B.won ? 'derrotado!' : failed ? 'escapou desta vez' : left ? `${left} dia${left > 1 ? 's' : ''} restante${left > 1 ? 's' : ''}` : 'último dia'}</span></div>
+    <p class="small">${D.icon} ${D.t}</p>
+    <div class="progress thin" style="margin-top:6px"><span style="width:${pct}%;background:${B.won ? 'var(--gold)' : 'var(--hard)'}"></span></div>
+    <p class="muted small" style="margin-top:4px">${B.won ? '+150 🪙 e um baú já foram para você' : failed ? 'Semana que vem tem outro.' : `${p}/${D.target} · prêmio: 150 🪙 + baú`}</p></div></div>`;
+}
+
+/* ---------- Baú surpresa ---------- */
+function openChest() {
+  if (!S.chests) return;
+  S.chests--;
+  const r = Math.random(); let loot;
+  if (r < 0.05) { S.coins += 300; loot = { icon: '💎', t: 'Prêmio máximo: 300 moedas!' }; }
+  else if (r < 0.30) { const pool = S.rewards.filter(x => x.tier && x.tier <= 2), v = pool[Math.floor(Math.random() * pool.length)] || { icon: '🎮', name: '1 hora de videogame' }; S.vouchers.push({ id: uid(), icon: v.icon, name: v.name }); loot = { icon: v.icon, t: `Vale grátis: ${v.name}`, sub: 'Fica guardado na Loja para usar quando quiser.' }; }
+  else if (r < 0.40 && S.freezes < SHOP.maxFreezes) { S.freezes++; loot = { icon: '❄️', t: 'Um congelamento de sequência' }; }
+  else { const c = 30 + Math.round(Math.random() * 9) * 10; S.coins += c; loot = { icon: '🪙', t: `${c} moedas` }; }
+  commit(); confetti(60);
+  openModal(`<div class="center stack-lg" style="padding:10px 0"><div class="chest-open">🎁</div><div style="font-size:56px">${loot.icon}</div><h2>${esc(loot.t)}</h2>${loot.sub ? `<p class="muted small">${loot.sub}</p>` : ''}
+    ${S.chests ? `<button class="btn primary block" data-a="chest-open">Abrir outro (${S.chests})</button>` : ''}<button class="btn block" data-a="close">Fechar</button></div>`);
+}
+
+/* ---------- Diário de tênis ---------- */
+function viewTenis() {
+  const L = [...S.tennis].sort((a, b) => b.ts - a.ts), games = L.filter(x => x.kind === 'jogo'), wins = games.filter(x => x.res === 'V').length;
+  let streak = 0; for (const g of games) { if (g.res === 'V') streak++; else break; }
+  const month = L.filter(x => x.date.slice(0, 7) === today().slice(0, 7)).length;
+  const tips = L.filter(x => x.bad).slice(0, 3);
+  const lv = attrLevel((S.attrs || {}).tenis || 0);
+  return `${header('Diário de tênis')}
+  <div class="card stack" style="background:linear-gradient(150deg, color-mix(in srgb, #d4e63a 14%, var(--surface)), var(--surface) 65%)">
+    <div class="row between"><div><p class="muted small">Atributo Tênis</p><h2>🎾 Nível ${lv.L}</h2></div><button class="btn primary" data-a="tn-new">＋ Registrar</button></div>
+    <div class="progress thin"><span style="width:${lv.cur / lv.need * 100}%;background:#d4e63a"></span></div>
+    <div class="grid-3"><div class="stat center"><b>${games.length}</b><span class="muted small">jogos</span></div><div class="stat center"><b>${games.length ? Math.round(wins / games.length * 100) : 0}%</b><span class="muted small">vitórias</span></div><div class="stat center"><b>${month}</b><span class="muted small">este mês</span></div></div>
+    ${games.length ? `<div class="row" style="gap:4px;flex-wrap:wrap">${games.slice(0, 12).reverse().map(g => `<span class="res ${g.res}">${g.res}</span>`).join('')}${streak >= 2 ? `<span class="small" style="margin-left:6px">🔥 ${streak} vitórias seguidas</span>` : ''}</div>` : ''}
+  </div>
+  ${tips.length ? `<div class="section-title"><h3>Para melhorar</h3><span class="muted small">das últimas sessões</span></div><div class="card">${tips.map(x => `<div class="list-item"><span>🎯</span><p class="small grow">${esc(x.bad)}</p></div>`).join('')}</div>` : ''}
+  <div class="section-title"><h3>Histórico</h3><span class="muted small">${L.length}</span></div>
+  ${L.map(x => `<div class="card stack" style="margin-bottom:10px"><div class="row between"><b>${x.kind === 'jogo' ? `${x.res === 'V' ? '✅ Vitória' : '❌ Derrota'}${x.opp ? ' contra ' + esc(x.opp) : ''}` : x.kind === 'treino' ? '🏋️ Treino de tênis' : '🎾 Bate-bola'}</b><button class="btn sm danger" data-a="tn-del" data-id="${x.id}">✕</button></div>
+    <p class="muted small">${fmtDate(x.date)}${x.score ? ' · ' + esc(x.score) : ''}</p>${x.good ? `<p class="small">👍 ${esc(x.good)}</p>` : ''}${x.bad ? `<p class="small">🎯 ${esc(x.bad)}</p>` : ''}</div>`).join('') || '<p class="muted">Registre seu primeiro jogo ou treino. Anotar o que melhorar é o que faz o jogo evoluir.</p>'}`;
+}
+function tennisModal() {
+  const f = UI.tn || (UI.tn = { kind: 'jogo', res: 'V' });
+  openModal(`<div class="stack"><h2>🎾 Registrar</h2>
+    <div class="row">${[['jogo', 'Jogo'], ['treino', 'Treino'], ['bate', 'Bate-bola']].map(([k, l]) => `<button class="chip grow ${f.kind === k ? 'on' : ''}" data-a="tn-kind" data-v="${k}" style="justify-content:center">${l}</button>`).join('')}</div>
+    ${f.kind === 'jogo' ? `<div class="row">${[['V', '✅ Venci'], ['D', '❌ Perdi']].map(([k, l]) => `<button class="chip grow ${f.res === k ? 'on' : ''}" data-a="tn-res" data-v="${k}" style="justify-content:center">${l}</button>`).join('')}</div>
+    <input id="tn-opp" placeholder="Contra quem? (opcional)" maxlength="40" value="${esc(f.opp || '')}"><input id="tn-score" placeholder="Placar, ex.: 6-4 3-6 7-5 (opcional)" maxlength="40" value="${esc(f.score || '')}">` : ''}
+    <input id="tn-good" placeholder="O que foi bem? (opcional)" maxlength="100" value="${esc(f.good || '')}">
+    <input id="tn-bad" placeholder="O que melhorar? (ex.: segundo saque)" maxlength="100" value="${esc(f.bad || '')}">
+    <button class="btn primary block" data-a="tn-save">Salvar</button><button class="btn block" data-a="close">Cancelar</button></div>`);
+}
+const tnKeep = () => { const f = UI.tn; ['opp', 'score', 'good', 'bad'].forEach(k => { const el = $('#tn-' + k); if (el) f[k] = el.value; }); };
+
 /* ---------- Deslizes (pod, bebida) ---------- */
 const slipTrack = type => (S.slipTrack[type] = S.slipTrack[type] || { since: today(), paid: [] });
 const slipsOn = (type, d) => sum(S.slips.filter(x => x.type === type && x.date === d), 'n');
@@ -1471,7 +1608,7 @@ function cleanBonuses() {
     const d = cleanDays(type), tr = slipTrack(type);
     for (const [m, bonus] of CLEAN_MILESTONES) if (d >= m && !tr.paid.includes(m)) {
       tr.paid.push(m); S.coins += bonus;
-      achPop({ icon: SLIPS[type].icon, name: `${m} ${m === 1 ? 'dia' : 'dias'} ${SLIPS[type].clean}!`, desc: `Bônus de ${bonus} moedas` });
+      achPop({ icon: SLIPS[type].icon, name: `${m} ${m === 1 ? 'dia' : 'dias'} ${SLIPS[type].clean}!`, desc: `Bônus de ${bonus} moedas` }, "Dias limpos", "");
     }
   }
 }
@@ -1505,6 +1642,7 @@ function viewLoja() {
   return `${header('Loja', false)}
   <div class="card wallet"><div><p class="muted small">Seu saldo</p><h1 class="display">${ic('coin', 'coin')} ${S.coins}</h1></div>
     <p class="muted small" style="max-width:170px;text-align:right">Ganhe com missões, dias perfeitos e dias limpos. Deslizes custam moedas.</p></div>
+  ${S.chests || S.vouchers.length ? `<div class="section-title"><h3>🎁 Surpresas</h3></div><div class="card">${S.chests ? `<div class="list-item"><span class="ri" style="font-size:26px">🎁</span><div class="grow"><b>${S.chests} baú${S.chests > 1 ? "s" : ""} para abrir</b><p class="muted small">Moedas, vale grátis ou congelamento</p></div><button class="btn sm primary" data-a="chest-open">Abrir</button></div>` : ""}${S.vouchers.map(v => `<div class="list-item"><span style="font-size:22px">${v.icon || "🎟️"}</span><div class="grow"><b class="small">Vale: ${esc(v.name)}</b><p class="muted small">grátis</p></div><button class="btn sm primary" data-a="vc-use" data-id="${v.id}">Usar</button></div>`).join("")}</div>` : ""}
   ${Object.keys(tiers).sort((a, b) => (+a || 9) - (+b || 9)).map(t => `<div class="section-title"><h3>${REWARD_TIERS[t] || 'Minhas recompensas'}</h3></div><div class="card">${tiers[t].sort((a, b) => a.price - b.price).map(item).join('')}</div>`).join('')}
   <div class="row" style="margin-top:12px"><button class="btn grow" data-a="rw-add">＋ Criar recompensa</button><button class="btn grow" data-a="rw-manage">${UI.rwManage ? 'Pronto' : 'Editar'}</button></div>
   ${UI.rwManage ? `<div class="card" style="margin-top:10px">${S.rewards.map(r => `<div class="list-item"><span>${r.icon || '🎁'}</span><b class="grow small">${esc(r.name)}</b><button class="btn sm" data-a="rw-price" data-id="${r.id}">🪙 ${r.price}</button><button class="btn sm danger" data-a="rw-del" data-id="${r.id}">✕</button></div>`).join('')}</div>` : ''}
@@ -1537,6 +1675,7 @@ function viewPerfil() {
       <div><b>${since}</b><span>📅 dias</span></div>
     </div>
   </div>
+  ${attrsCard()}
   <div class="card stack" style="margin-top:12px">
     <div class="ranks">${RANKS.map(r => `<div class="rk ${li.level >= r.min ? '' : 'off'}">${medalSVG(r, r === rank ? 42 : 32)}<span>${r.name}</span><span>nv ${r.min}</span></div>`).join('')}</div>
     <button class="btn block" data-a="share">${ic('share')} Compartilhar meu progresso</button>
@@ -1638,6 +1777,18 @@ const actions = {
     closeModal(); render(); scrollTo(0, 0);
   },
   'goto': el => { UI.viewDate = el.dataset.d; render(); },
+  'chest-open': () => openChest(),
+  'vc-use': el => { const v = S.vouchers.find(x => x.id === el.dataset.id); if (!v || !confirm(`Usar o vale “${v.name}”?`)) return; S.vouchers = S.vouchers.filter(x => x !== v); S.redeems.push({ name: v.name + ' (vale)', icon: v.icon, price: 0, date: today() }); commit(); celebrate('Aproveite! 🎉', `${v.icon || '🎟️'} ${v.name}, por conta da casa.`); },
+  'tn-new': () => { UI.tn = { kind: 'jogo', res: 'V' }; tennisModal(); },
+  'tn-kind': el => { tnKeep(); UI.tn.kind = el.dataset.v; tennisModal(); },
+  'tn-res': el => { tnKeep(); UI.tn.res = el.dataset.v; tennisModal(); },
+  'tn-save': () => {
+    tnKeep(); const f = UI.tn;
+    S.tennis.push({ id: uid(), date: today(), ts: Date.now(), kind: f.kind, res: f.kind === 'jogo' ? f.res : null, opp: (f.opp || '').trim(), score: (f.score || '').trim(), good: (f.good || '').trim(), bad: (f.bad || '').trim() });
+    addAttr('tenis', f.kind === 'jogo' ? (f.res === 'V' ? 40 : 30) : 20); gain(20);
+    UI.tn = null; closeModal(); completeQuest('p-tenis-jogar'); commit(); toast(f.kind === 'jogo' && f.res === 'V' ? '🏆 Vitória registrada! +20 XP' : '🎾 Registrado! +20 XP');
+  },
+  'tn-del': el => { if (confirm('Apagar este registro?')) { S.tennis = S.tennis.filter(x => x.id !== el.dataset.id); commit(); } },
   'slip-open': el => slipModal(el.dataset.k),
   'slip-n': el => slipModal(UI.slip.type, +el.dataset.v),
   'slip-save': () => { const { type, n } = UI.slip; closeModal(); registerSlip(type, n); },
@@ -1653,7 +1804,7 @@ const actions = {
   },
   'plan-skip': () => { if (confirm('Esconder o plano personalizado? Você pode aplicar depois em Configurações.')) { S.planApplied = 'skip'; commit(); } },
   'pj-step': el => {
-    const s = S.project.steps[+el.dataset.i]; s.done = !s.done;
+    const s = S.project.steps[+el.dataset.i]; s.done = !s.done; s.at = s.done ? today() : null; addAttr('grana', s.done ? 25 : -25, !s.done);
     if (s.done) { gain(25); if (S.project.steps.every(x => x.done)) { commit(); return celebrate('Projeto lançado! 🚀', 'Você terminou o que começou. Bom ou ruim, isso é disciplina.'); } toast('🚀 Passo concluído! +25 XP'); }
     commit();
   },
@@ -1788,7 +1939,7 @@ const actions = {
   'debt-pay': el => {
     const x = S.fin.debts.find(d => d.id === el.dataset.id);
     askNumber(`Quanto você pagou de “${x.name}”?`, `Falta ${brl(debtLeft(x))}.`, v => {
-      x.paid = Math.min(x.total, x.paid + v); gain(15);
+      x.paid = Math.min(x.total, x.paid + v); gain(15); addAttr('grana', 15);
       commit();
       if (debtLeft(x) === 0) celebrate('Dívida quitada! 🎉', `${x.name} está zerada. Uma a menos.`); else toast(`Pagamento registrado. +15 XP`);
     });
@@ -1969,6 +2120,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id
 let lastDay = today();
 function onResume() {
   if (!S.profile) return;
+  ensureAttrs();
   const log = rollover();
   if (lastDay !== today()) { lastDay = today(); UI.viewDate = today(); }
   cleanBonuses();

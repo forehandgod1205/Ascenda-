@@ -1,5 +1,5 @@
 // Cache do app para funcionar offline. Mude a versão a cada atualização.
-const CACHE = 'ascenda-v8';
+const CACHE = 'ascenda-v9';
 const FILES = ['./', 'index.html', 'styles.css', 'data.js', 'app.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
