@@ -7,8 +7,86 @@ const AREAS = {
   mente: { name: 'Mente', icon: '🧠' },
   tela: { name: 'Tempo de tela', icon: '📵' },
   banho: { name: 'Banho frio', icon: '🚿' },
+  estudo: { name: 'Estudo', icon: '🎓' },
+  aprender: { name: 'Aprender', icon: '🧩' },
+  leitura: { name: 'Leitura', icon: '📖' },
+  treino: { name: 'Treino', icon: '🏋️' },
+  coracao: { name: 'Coração', icon: '❤️‍🩹' },
+  casa: { name: 'Casa', icon: '🏠' },
+  grana: { name: 'Dinheiro', icon: '💰' },
+  social: { name: 'Social', icon: '🤝' },
   custom: { name: 'Pessoal', icon: '⭐' },
 };
+
+// Áreas do programa base (perguntadas no início)
+const CORE_AREAS = ['sono', 'agua', 'exercicio', 'mente', 'tela', 'banho'];
+
+// Biblioteca de missões prontas. m = minutos aproximados (define a dificuldade), d = dificuldade fixa.
+// Funções recebem w = semana do programa (1 a 10), para a missão crescer com o tempo.
+const LIBRARY = [
+  { k: 'estudo-bloco', area: 'estudo', t: w => `Estudar ${Math.min(90, 25 + 5 * (w - 1))} min sem celular por perto`, m: w => 25 + 5 * (w - 1), link: 'foco', rec: true },
+  { k: 'estudo-revisar', area: 'estudo', t: () => 'Revisar por 10 min o que estudou ontem', m: () => 10 },
+  { k: 'estudo-resumo', area: 'estudo', t: () => 'Escrever 3 frases sobre o que aprendeu hoje', m: () => 5, link: 'diario' },
+  { k: 'estudo-plano', area: 'estudo', t: () => 'Escolher a tarefa de estudo mais importante de amanhã', m: () => 5 },
+
+  { k: 'aprender-pratica', area: 'aprender', t: w => `Praticar uma habilidade nova por ${Math.min(45, 15 + 5 * (w - 1))} min`, m: w => 15 + 5 * (w - 1), rec: true },
+  { k: 'aprender-idioma', area: 'aprender', t: w => `Idioma: ${Math.min(30, 10 + 2 * (w - 1))} min (app, aula ou podcast)`, m: w => 10 + 2 * (w - 1) },
+  { k: 'aprender-aula', area: 'aprender', t: () => 'Assistir uma aula ou vídeo que te ensine algo', m: () => 20 },
+  { k: 'aprender-podcast', area: 'aprender', t: () => 'Ouvir um podcast educativo', m: () => 20 },
+
+  { k: 'leitura-noite', area: 'leitura', t: () => 'Ler 10 min na cama em vez de usar o celular', m: () => 10, rec: true },
+  { k: 'leitura-paginas', area: 'leitura', t: w => `Ler ${Math.min(40, 10 + 3 * (w - 1))} páginas de um livro`, m: w => 15 + 4 * (w - 1), link: 'livros' },
+  { k: 'leitura-anotar', area: 'leitura', t: () => 'Anotar uma ideia do que você leu', m: () => 5 },
+
+  { k: 'treino-forca', area: 'treino', t: w => `Treino de força: ${Math.min(75, 35 + 5 * (w - 1))} min`, m: w => 35 + 5 * (w - 1), link: 'treino', rec: true },
+  { k: 'treino-passos', area: 'treino', t: w => `Caminhar ${(6 + 0.5 * (w - 1)).toLocaleString('pt-BR')} mil passos`, d: () => 2 },
+  { k: 'treino-alongar', area: 'treino', t: () => 'Alongar 10 min', m: () => 10 },
+  { k: 'treino-proteina', area: 'treino', t: () => 'Bater a meta de proteína do dia', d: () => 2, link: 'calorias' },
+
+  { k: 'coracao-conversar', area: 'coracao', t: () => 'Conversar de verdade com um amigo ou alguém da família', m: () => 20, rec: true },
+  { k: 'coracao-ex', area: 'coracao', t: () => 'Não olhar redes nem conversas antigas do(a) ex', d: () => 2, rec: true },
+  { k: 'coracao-sentir', area: 'coracao', t: () => 'Escrever como você está se sentindo hoje', m: () => 10, link: 'diario' },
+  { k: 'coracao-sol', area: 'coracao', t: () => 'Sair de casa e pegar sol por 15 min', m: () => 15 },
+  { k: 'coracao-voce', area: 'coracao', t: () => 'Fazer uma coisa só por diversão, sem culpa', m: () => 30 },
+
+  { k: 'casa-cozinhar', area: 'casa', t: () => 'Cozinhar uma refeição de verdade', d: () => 2, rec: true },
+  { k: 'casa-cama', area: 'casa', t: () => 'Arrumar a cama ao acordar', m: () => 2 },
+  { k: 'casa-arrumar', area: 'casa', t: () => '10 min de arrumação na casa', m: () => 10 },
+  { k: 'casa-louca', area: 'casa', t: () => 'Dormir com a pia limpa', m: () => 10 },
+  { k: 'casa-roupa', area: 'casa', t: () => 'Cuidar da roupa (lavar, estender ou guardar)', m: () => 15 },
+
+  { k: 'grana-gastos', area: 'grana', t: () => 'Anotar todos os gastos do dia', m: () => 5, rec: true },
+  { k: 'grana-impulso', area: 'grana', t: () => 'Dia sem delivery e sem compra por impulso', d: () => 2 },
+  { k: 'grana-guardar', area: 'grana', t: () => 'Separar um valor para guardar, mesmo que pequeno', m: () => 5 },
+
+  { k: 'social-msg', area: 'social', t: () => 'Mandar mensagem para alguém de quem você gosta', m: () => 5 },
+  { k: 'social-sair', area: 'social', t: () => 'Fazer algo fora de casa com outras pessoas', d: () => 3 },
+  { k: 'social-novo', area: 'social', t: () => 'Puxar conversa com alguém novo', d: () => 2 },
+];
+// Finanças: situação do usuário define o tamanho das metas.
+// weekend/save = % da renda mensal (limite do fim de semana / quanto guardar por mês); def = valores quando a renda não é informada.
+const FIN_MODES = {
+  quebrado: { icon: '🆘', name: 'Sem dinheiro / com dívidas', desc: 'Foco em parar de afundar, negociar e sair das dívidas. Metas pequenas, sem culpa.', weekend: 0.03, save: 0, def: { weekend: 50, save: 10 } },
+  apertado: { icon: '😬', name: 'Apertado', desc: 'Sem dívidas sérias, mas o dinheiro mal fecha o mês.', weekend: 0.05, save: 0.05, def: { weekend: 100, save: 25 } },
+  estavel: { icon: '🙂', name: 'Estável', desc: 'As contas fecham. Hora de montar uma reserva.', weekend: 0.08, save: 0.10, def: { weekend: 150, save: 50 } },
+  sobrando: { icon: '🚀', name: 'Sobrando dinheiro', desc: 'Sobra todo mês. Metas maiores para guardar e fazer o dinheiro render.', weekend: 0.10, save: 0.20, def: { weekend: 250, save: 100 } },
+};
+
+const SPEND_CATS = ['🛒 Mercado', '🍔 Comida fora / delivery', '🚌 Transporte', '🧾 Contas', '🎉 Lazer', '🛍️ Compras', '📦 Outros'];
+
+const RECOVERY_STEPS = [
+  { t: 'Respire: dívida é um problema de matemática, não de caráter', d: 'Muita gente passa por isso, principalmente depois de uma mudança grande de vida. O plano é sair aos poucos.' },
+  { t: 'Liste todas as dívidas', d: 'Cadastre aqui cada uma: para quem deve, quanto falta e os juros, se souber. Ver tudo num lugar tira o peso do “não sei quanto devo”.' },
+  { t: 'Descubra quanto entra e quanto sai', d: 'Registre os gastos por uma semana. Você vai ver para onde o dinheiro está indo.' },
+  { t: 'Corte o que não é essencial por um tempo', d: 'Assinaturas, delivery, compras por impulso. É temporário: só até respirar.' },
+  { t: 'Priorize contas básicas', d: 'Moradia, luz, água e comida vêm antes de qualquer dívida.' },
+  { t: 'Negocie', d: 'Credores costumam aceitar descontos grandes para receber. Veja o app do banco, o site do credor e os feirões oficiais de renegociação. Nunca pague taxa antecipada para “limpar o nome”.' },
+  { t: 'Ataque uma dívida de cada vez', d: 'Pague o mínimo em todas e jogue o que sobrar na menor (bola de neve) ou na de juros mais altos. O app marca qual focar.' },
+  { t: 'Monte uma mini-reserva', d: 'Mesmo R$ 10 por semana. Ela evita que um imprevisto vire dívida nova.' },
+  { t: 'Busque uma renda extra', d: 'Vender coisas paradas, um bico, um freela. Cada real extra vai direto para a dívida-foco.' },
+];
+
+const LIB_GROUPS =['estudo', 'aprender', 'leitura', 'treino', 'coracao', 'casa', 'grana', 'social'];
 
 const DIFF = { 1: 'Fácil', 2: 'Médio', 3: 'Difícil' };
 

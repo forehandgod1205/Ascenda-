@@ -18,13 +18,30 @@ const fmtSec = s => s < 60 ? `${s}s` : (s % 60 ? `${Math.floor(s / 60)} min ${s 
 const fmtClock = sec => `${z(Math.floor(sec / 60))}:${z(Math.floor(sec % 60))}`;
 const timeMinus = (hhmm, h) => { const [a, b] = hhmm.split(':').map(Number); const t = ((a - h) * 60 + b + 1440) % 1440; return `${z(Math.floor(t / 60))}:${z(t % 60)}`; };
 const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const diffFromMin = m => m <= 10 ? 1 : m <= 30 ? 2 : 3;
+
+/* Calcula a dificuldade de uma missão criada pelo usuário: pelo tempo escrito no título
+   (ex.: "estudar 40 min", "1h de violão") ou pelo tempo escolhido, e sobe um nível
+   para atividades que costumam exigir mais esforço. */
+const HARD_WORDS = /(academia|treino|treinar|correr|corrida|musculacao|estudar|estudo|prova|banho frio|jejum|sem celular|sem acucar|sem alcool|acordar cedo|madrugar|terapia)/;
+function estimateQuest(title, chosenMin) {
+  const t = norm(title);
+  let m = chosenMin, fromTitle = false;
+  const mt = t.match(/(\d+(?:[.,]\d+)?)\s*(h|hr|hora|horas|min|mins|minuto|minutos)\b/);
+  if (mt) { m = parseFloat(mt[1].replace(',', '.')) * (mt[2].startsWith('h') ? 60 : 1); fromTitle = true; }
+  let d = diffFromMin(m);
+  const bump = HARD_WORDS.test(t);
+  if (bump) d = Math.min(3, d + 1);
+  return { d, m: Math.round(m), fromTitle, bump };
+}
 
 /* ---------- Estado ---------- */
 function blank() {
   return {
     v: 1, profile: null, program: null,
     xp: 0, coins: 0, freezes: 1, streak: 0, bestStreak: 0, lastProcessed: null,
-    days: {}, custom: [], hidden: [], order: [], ease: {},
+    days: {}, custom: [], hidden: [], order: [], ease: {}, extra: [], routineSeen: false, fin: null,
     cards: [], lastCardDate: null,
     journal: [], workouts: [], activeWorkout: null, meals: [], kcalGoal: 2000,
     focus: [], meditation: [], screen: [], booksRead: [],
@@ -40,7 +57,7 @@ function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Não foi possível salvar'); }
 }
 
-const UI = { tab: 'hoje', sub: null, viewDate: today(), ob: { step: 0, a: { areas: Object.keys(AREAS).filter(k => k !== 'custom'), wake: '06:30' } } };
+const UI = { tab: 'hoje', sub: null, viewDate: today(), ob: { step: 0, a: { areas: CORE_AREAS.slice(), wake: '06:30' } } };
 
 /* ---------- Níveis ---------- */
 function levelInfo(xp) {
@@ -75,7 +92,7 @@ function questsFor(d, includeHidden = false) {
   if (has('exercicio')) {
     const x = w('exercicio');
     const min = Math.min(60, b.ex + 5 * (x - 1));
-    add({ id: 'ex-mover', area: 'exercicio', title: `Treinar ou caminhar ${min} min`, link: 'treino', need: min });
+    if (!S.extra.includes('treino-forca')) add({ id: 'ex-mover', area: 'exercicio', title: `Treinar ou caminhar ${min} min`, link: 'treino', need: min });
     const reps = Math.min(80, 10 + 5 * (x - 1));
     add({ id: 'ex-flexoes', area: 'exercicio', type: 'count', target: reps, step: 5, title: `${reps} flexões ao longo do dia` });
   }
@@ -93,6 +110,13 @@ function questsFor(d, includeHidden = false) {
   }
   if (has('banho')) {
     add({ id: 'banho', area: 'banho', title: `Banho frio de ${fmtSec(Math.min(180, 30 + 15 * (w('banho') - 1)))}` });
+  }
+  if (S.fin) for (const q of finQuests(d, wk)) add(q);
+  for (const L of LIBRARY) {
+    if (!S.extra.includes(L.k)) continue;
+    if (S.fin && (L.k === 'grana-gastos' || L.k === 'grana-impulso')) continue; // já cobertas pelos desafios financeiros
+    const x = w(L.area);
+    add({ id: 'p-' + L.k, area: L.area, title: L.t(x), diff: L.d ? L.d(x) : diffFromMin(L.m(x)), link: L.link, lib: true });
   }
   for (const c of S.custom) {
     if (c.from && d < c.from) continue;
@@ -210,7 +234,7 @@ function render() {
   if (!S.profile) { app.className = 'no-nav'; app.innerHTML = viewOnboarding(); $('#nav').innerHTML = ''; return; }
   app.className = '';
   const views = { hoje: viewHoje, ferramentas: viewTools, progresso: viewProgresso, loja: viewLoja, perfil: viewPerfil };
-  const subs = { foco: viewFoco, meditacao: viewMeditacao, diario: viewDiario, treino: viewTreino, calorias: viewCalorias, livros: viewLivros, tela: viewTela, lembretes: viewLembretes, travado: viewTravado, cartas: viewCartas, config: viewConfig, missoes: viewMissoes };
+  const subs = { foco: viewFoco, meditacao: viewMeditacao, diario: viewDiario, treino: viewTreino, calorias: viewCalorias, livros: viewLivros, tela: viewTela, lembretes: viewLembretes, travado: viewTravado, cartas: viewCartas, config: viewConfig, missoes: viewMissoes, rotina: viewRotina, financas: viewFinancas };
   app.innerHTML = UI.sub ? subs[UI.sub]() : views[UI.tab]();
   const tabs = [['hoje', '🏠', 'Hoje'], ['ferramentas', '🧰', 'Ferramentas'], ['progresso', '📈', 'Progresso'], ['loja', '🛒', 'Loja'], ['perfil', '👤', 'Perfil']];
   $('#nav').innerHTML = `<nav class="nav"><div class="nav-inner">${tabs.map(([id, ic, label]) =>
@@ -244,7 +268,7 @@ function viewOnboarding() {
   if (s === 'name') return `${bar}<div class="stack-lg"><h1>Como podemos te chamar?</h1>
     <input id="ob-name" placeholder="Seu nome" value="${esc(a.name || '')}" autocomplete="given-name" maxlength="30">${nav()}</div>`;
   if (s === 'areas') return `${bar}<div class="stack-lg"><h1>O que você quer mudar?</h1><p class="muted">Escolha as áreas do seu programa. Dá para mudar depois.</p>
-    <div>${Object.entries(AREAS).filter(([k]) => k !== 'custom').map(([k, v]) =>
+    <div>${CORE_AREAS.map(k => [k, AREAS[k]]).map(([k, v]) =>
       `<button class="option ${a.areas.includes(k) ? 'on' : ''}" data-a="ob-area" data-k="${k}">${v.icon} ${v.name}</button>`).join('')}</div>${nav(a.areas.length > 0)}</div>`;
   if (s === 'wake') return `${bar}<div class="stack-lg"><h1>Que horas você quer acordar?</h1><p class="muted">Vamos montar o horário de dormir a partir disso (8 horas antes).</p>
     <input id="ob-wake" type="time" value="${a.wake}">${nav()}</div>`;
@@ -308,6 +332,7 @@ function viewHoje() {
   <div class="topbar"><div><p class="muted small">${hi},</p><h2>${esc(S.profile.name)}</h2></div>
     <div class="pills"><span class="pill">🔥 ${currentStreak()}</span><span class="pill">🪙 ${S.coins}</span><span class="pill">❄️ ${S.freezes}</span></div></div>
   ${!isStandalone() ? `<div class="card tight row" style="margin-bottom:12px"><span style="font-size:22px">📲</span><p class="small grow">Instale no iPhone: toque em <b>Compartilhar</b> no Safari e depois em <b>Adicionar à Tela de Início</b>.</p></div>` : ''}
+  ${!S.routineSeen && !S.extra.length ? `<div class="card stack" style="margin-bottom:12px"><div class="row between"><h3>🌱 Monte sua rotina</h3><button class="btn sm" data-a="routine-dismiss">✕</button></div><p class="small muted">Estudar, aprender algo novo, voltar a ler, malhar, cuidar da casa e da cabeça. Missões prontas, com dificuldade e XP definidos.</p><button class="btn primary block" data-a="open" data-sub="rotina">Ver missões prontas</button></div>` : ''}
   <div class="card hero stack">
     <div class="row between"><div><p class="muted small">Programa ${P.round > 1 ? `· rodada ${P.round}` : ''}</p><h1>Dia ${clamp(n, 1, P.length)} <span class="muted" style="font-size:18px">de ${P.length}</span></h1></div>
       <div class="center"><div style="font-size:26px;font-weight:800">${li.level}</div><div class="muted small">nível · ${rank.name}</div></div></div>
@@ -332,16 +357,148 @@ function viewHoje() {
   </div>`;
 }
 
+function addQuestChooser() {
+  openModal(`<div class="stack"><h2>Adicionar missão</h2>
+    <button class="option" data-a="open" data-sub="rotina"><b>✨ Escolher missões prontas</b><br><span class="muted small">Estudo, leitura, treino, casa, dinheiro… com dificuldade e XP já definidos.</span></button>
+    <button class="option" data-a="nq-new"><b>✍️ Criar a minha</b><br><span class="muted small">Você escreve, o app calcula a dificuldade e o XP.</span></button>
+    <button class="btn block" data-a="close">Cancelar</button></div>`);
+}
+
+function nqPreview() {
+  const el = $('#nq-preview'); if (!el) return;
+  const e = estimateQuest($('#nq-title').value, UI.nqMin);
+  const why = e.fromTitle ? `pelo tempo no nome (${e.m} min)` : `por levar cerca de ${e.m} min`;
+  el.innerHTML = `<b>${DIFF[e.d]} · +${10 * e.d} XP</b><br><span class="muted small">Calculado ${why}${e.bump ? ', e um nível acima por exigir mais esforço' : ''}.</span>`;
+}
 function newQuestModal(edit) {
-  const c = edit ? S.custom.find(x => x.id === edit) : { title: '', area: 'custom', diff: 1 };
+  const c = edit ? S.custom.find(x => x.id === edit) : { title: '', area: 'custom', min: 15 };
+  UI.nqMin = c.min || 15;
   openModal(`<div class="stack"><h2>${edit ? 'Editar missão' : 'Nova missão'}</h2>
-    <input id="nq-title" placeholder="Ex.: Arrumar a cama" value="${esc(c.title)}" maxlength="60">
+    <input id="nq-title" placeholder="Ex.: Violão 20 min, Arrumar a cama…" value="${esc(c.title)}" maxlength="60" data-c="nq-title">
     <select id="nq-area">${Object.entries(AREAS).map(([k, v]) => `<option value="${k}" ${c.area === k ? 'selected' : ''}>${v.icon} ${v.name}</option>`).join('')}</select>
-    <div class="row">${[1, 2, 3].map(x => `<button class="chip grow ${c.diff === x ? 'on' : ''}" data-a="nq-diff" data-v="${x}" style="justify-content:center">${DIFF[x]} · ${10 * x} XP</button>`).join('')}</div>
-    <input type="hidden" id="nq-diff" value="${c.diff}">
+    <p class="small muted">Quanto tempo leva, mais ou menos?</p>
+    <div class="row">${[[5, '5 min'], [15, '15 min'], [30, '30 min'], [60, '1 h+']].map(([m, l]) => `<button class="chip grow ${UI.nqMin === m ? 'on' : ''}" data-a="nq-min" data-v="${m}" style="justify-content:center">${l}</button>`).join('')}</div>
+    <div class="card tight" id="nq-preview"></div>
     <button class="btn primary block" data-a="nq-save" data-id="${edit || ''}">Salvar</button>
     ${edit ? `<button class="btn danger block" data-a="nq-del" data-id="${edit}">Excluir missão</button>` : ''}
     <button class="btn block" data-a="close">Cancelar</button></div>`);
+  nqPreview();
+}
+
+/* ---------- Finanças ---------- */
+const brl = v => { v = +v || 0; const f = Number.isInteger(v) ? 0 : 2; return 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: f, maximumFractionDigits: f }); };
+const round5 = v => Math.max(5, Math.round(v / 5) * 5);
+const weekStart = d => { const wd = (parseD(d).getDay() + 6) % 7; return addDays(d, -wd); }; // segunda-feira
+const finWeek = () => Math.min(10, Math.ceil(Math.max(1, dayNum(today())) / 7));
+function finTargets(w = finWeek()) {
+  const F = S.fin, M = FIN_MODES[F.mode], inc = +F.income || 0;
+  const weekend = inc ? round5(inc * M.weekend) : M.def.weekend;
+  let save;
+  if (F.mode === 'quebrado') save = Math.min(50, 10 + 5 * (w - 1));
+  else save = round5((inc ? inc * M.save / 4 : M.def.save) * (1 + 0.05 * (w - 1)));
+  return { weekend, save };
+}
+const weekSaved = d => { const a = weekStart(d), b = addDays(a, 6); return sum(S.fin.saves.filter(x => x.date >= a && x.date <= b), 'v'); };
+const weekendSpent = d => { const sat = addDays(weekStart(d), 5), sun = addDays(sat, 1); return sum(S.fin.spends.filter(x => x.date === sat || x.date === sun), 'v'); };
+const debtLeft = x => Math.max(0, x.total - x.paid);
+function finQuests(d, w) {
+  const F = S.fin, wd = parseD(d).getDay(), T = finTargets(Math.min(10, w));
+  const q = (id, title, diff, extra = {}) => ({ id: 'f-' + id, area: 'grana', title, diff, link: 'financas', ...extra });
+  const list = [q('anotar', 'Registrar os gastos do dia (ou marcar “não gastei”)', 1)];
+  const tight = F.mode === 'quebrado' || F.mode === 'apertado';
+  if (tight) list.push(q('essencial', 'Nada de gasto fora do essencial hoje', 2));
+  const byDay = {
+    quebrado: { 1: ['dividas', 'Atualizar a lista de dívidas e quanto falta', 1], 2: ['negociar', 'Tentar negociar uma dívida (app do banco, credor ou feirão oficial)', 3], 3: ['renda', '30 min buscando renda extra (bico, freela, vender algo)', 2], 4: ['cortar', 'Cortar ou pausar um gasto que não é essencial', 2], 5: ['planejar', 'Planejar um fim de semana barato ou de graça', 1] },
+    apertado: { 1: ['orcamento', 'Revisar o orçamento da semana', 1], 3: ['precos', 'Comparar preços antes de qualquer compra', 1], 5: ['planejar', 'Planejar um fim de semana barato', 1] },
+    estavel: { 1: ['reserva', `Transferir ${brl(T.save)} para a reserva logo cedo`, 2], 3: ['assinaturas', 'Revisar assinaturas e gastos recorrentes', 1], 5: ['48h', 'Compra grande? Espere 48h antes de decidir', 1] },
+    sobrando: { 1: ['reserva', `Transferir ${brl(T.save)} para a reserva ou investimento`, 2], 3: ['assinaturas', 'Revisar assinaturas e gastos recorrentes', 1], 5: ['48h', 'Compra grande? Espere 48h antes de decidir', 1] },
+  }[F.mode][wd];
+  if (byDay) list.push(q(...byDay));
+  if (wd === 6) list.push(q('fds', `Fim de semana: gastar no máximo ${brl(T.weekend)} (sábado + domingo)`, 2));
+  if (wd === 0) {
+    list.push(q('fds-fim', `Fechar o fim de semana abaixo de ${brl(T.weekend)}`, 2));
+    list.push(q('guardar', `Meta da semana: guardar ${brl(T.save)}${F.mode === 'quebrado' ? ' (mini-reserva ou dívida)' : ''}`, F.mode === 'quebrado' ? 2 : 3));
+    list.push(q('revisar', 'Revisar a semana: quanto entrou, saiu e foi pago', 1));
+  }
+  return list;
+}
+function finCheck() {
+  if (!S.fin) return;
+  const t = today(), wd = parseD(t).getDay(), T = finTargets();
+  if (wd === 0 && weekSaved(t) >= T.save) completeQuest('f-guardar');
+}
+
+function viewFinancas() {
+  if (!S.fin || UI.finSetup) {
+    const sel = UI.finMode || (S.fin && S.fin.mode);
+    return `${header('Finanças')}
+    <h2 style="margin-bottom:6px">Como está sua situação hoje?</h2>
+    <p class="muted small" style="margin-bottom:14px">Sem julgamento. As metas e desafios se ajustam a isso, e você pode mudar quando a situação melhorar.</p>
+    ${Object.entries(FIN_MODES).map(([k, M]) => `<button class="option ${sel === k ? 'on' : ''}" data-a="fin-mode" data-v="${k}"><b>${M.icon} ${M.name}</b><br><span class="muted small">${M.desc}</span></button>`).join('')}
+    <div class="card stack" style="margin-top:14px"><label class="small muted">Quanto entra por mês, mais ou menos? (opcional)</label>
+      <input id="fin-income" type="number" inputmode="decimal" placeholder="Ex.: 2500" value="${S.fin && S.fin.income ? S.fin.income : ''}">
+      <p class="muted small">Serve só para calcular metas do seu tamanho. Fica salvo apenas no seu celular.</p></div>
+    <button class="btn primary block" style="margin-top:14px" data-a="fin-start" ${sel ? '' : 'disabled'}>${S.fin ? 'Salvar' : 'Começar'}</button>
+    ${S.fin ? '<button class="btn block" style="margin-top:10px" data-a="fin-cancel">Cancelar</button>' : ''}`;
+  }
+  const F = S.fin, M = FIN_MODES[F.mode], t = today(), T = finTargets();
+  const saved = weekSaved(t), spentWknd = weekendSpent(t);
+  const todaySp = F.spends.filter(x => x.date === t), noSpend = F.noSpend.includes(t);
+  const debts = [...F.debts].sort((a, b) => (debtLeft(a) === 0) - (debtLeft(b) === 0) || debtLeft(a) - debtLeft(b));
+  const totalLeft = sum(F.debts.map(x => ({ v: debtLeft(x) })), 'v'), totalAll = sum(F.debts, 'total');
+  const focus = debts.find(x => debtLeft(x) > 0);
+  const allPaid = F.debts.length > 0 && totalLeft === 0;
+  return `${header('Finanças')}
+  <div class="card row between"><div><p class="muted small">Sua situação</p><h3>${M.icon} ${M.name}</h3></div><button class="btn sm" data-a="fin-edit">Mudar</button></div>
+  ${allPaid && F.mode === 'quebrado' ? `<div class="card stack" style="margin-top:12px;border-color:var(--accent)"><h3>🎉 Você quitou todas as dívidas!</h3><p class="small muted">Que tal passar para o modo de guardar dinheiro? As metas sobem conforme você melhora.</p><button class="btn primary block" data-a="fin-upgrade">Passar para o modo Apertado/Guardar</button></div>` : ''}
+  <div class="section-title"><h3>Esta semana</h3><span class="muted small">metas de ${brl(T.save)} e ${brl(T.weekend)}</span></div>
+  <div class="card stack">
+    <div class="row between small"><span>🐷 Guardar ${F.mode === 'quebrado' ? '(mini-reserva ou dívida)' : ''}</span><b>${brl(saved)} / ${brl(T.save)}</b></div>
+    <div class="progress"><span style="width:${clamp(saved / T.save * 100, 0, 100)}%"></span></div>
+    <button class="btn sm" data-a="fin-save">＋ Guardei dinheiro</button>
+    <div class="row between small" style="margin-top:8px"><span>🎉 Fim de semana (sáb + dom)</span><b>${brl(spentWknd)} / ${brl(T.weekend)}</b></div>
+    <div class="progress ${spentWknd > T.weekend ? 'gold' : ''}"><span style="width:${clamp(spentWknd / T.weekend * 100, 0, 100)}%"></span></div>
+    <p class="muted small">${spentWknd > T.weekend ? 'Passou do limite. Tudo bem: semana que vem tem outra chance.' : 'Os gastos de sábado e domingo entram aqui automaticamente.'}</p>
+  </div>
+  <div class="section-title"><h3>Gastos de hoje</h3><b class="small">${brl(sum(todaySp, 'v'))}</b></div>
+  <div class="card">
+    ${todaySp.map(x => `<div class="list-item"><div class="grow"><b class="small">${esc(x.cat)}</b>${x.note ? `<p class="muted small">${esc(x.note)}</p>` : ''}</div><b>${brl(x.v)}</b><button class="btn sm" data-a="sp-del" data-id="${x.id}">✕</button></div>`).join('') || `<p class="muted small">${noSpend ? '✅ Você marcou que não gastou nada hoje.' : 'Nada registrado ainda.'}</p>`}
+    <div class="row" style="margin-top:10px"><button class="btn primary grow" data-a="sp-add">＋ Gasto</button>${todaySp.length || noSpend ? '' : '<button class="btn grow" data-a="sp-none">Não gastei nada</button>'}</div>
+  </div>
+  <div class="section-title"><h3>💳 Dívidas</h3><button class="btn sm" data-a="debt-add">＋ Dívida</button></div>
+  ${F.debts.length ? `<div class="card stack"><div class="row between small"><span>Falta pagar</span><b>${brl(totalLeft)}</b></div>
+    <div class="progress"><span style="width:${totalAll ? (1 - totalLeft / totalAll) * 100 : 0}%"></span></div><p class="muted small">${brl(totalAll - totalLeft)} já pagos de ${brl(totalAll)}</p></div>
+    ${debts.map(x => { const left = debtLeft(x); return `<div class="card stack" style="margin-top:10px;${x === focus ? 'border-color:var(--accent)' : ''}">
+      <div class="row between"><div><b>${esc(x.name)}</b>${x === focus ? ' <span class="chip on" style="padding:2px 8px;font-size:11px">foque nesta</span>' : ''}${left === 0 ? ' ✅' : ''}<p class="muted small">Falta ${brl(left)} de ${brl(x.total)}${x.rate ? ` · juros ${x.rate}% ao mês` : ''}</p></div></div>
+      <div class="progress"><span style="width:${x.total ? (x.paid / x.total) * 100 : 0}%"></span></div>
+      <div class="row">${left > 0 ? `<button class="btn sm primary" data-a="debt-pay" data-id="${x.id}">Paguei</button>` : ''}<button class="btn sm" data-a="debt-del" data-id="${x.id}">Excluir</button></div></div>`; }).join('')}
+    <p class="muted small" style="margin-top:8px">“Foque nesta” = a menor dívida (método bola de neve): pague o mínimo nas outras e jogue o que sobrar nela. Quitar a primeira rápido dá ânimo para as próximas.</p>`
+    : `<div class="card"><p class="muted small">${F.mode === 'quebrado' ? 'Cadastre suas dívidas para ver quanto falta e qual atacar primeiro.' : 'Nenhuma dívida cadastrada. 🙌'}</p></div>`}
+  ${F.mode === 'quebrado' ? `<div class="section-title"><h3>🧭 Plano para se reerguer</h3><span class="muted small">${F.steps.length}/${RECOVERY_STEPS.length}</span></div>
+  <div class="card">${RECOVERY_STEPS.map((st, i) => { const ok = F.steps.includes(i); return `<div class="list-item" style="align-items:flex-start"><button class="check" style="${ok ? 'background:var(--accent);border-color:var(--accent)' : ''}" data-a="fin-step" data-i="${i}">${ok ? '✓' : ''}</button><div class="grow" style="${ok ? 'opacity:.6' : ''}"><b class="small">${i + 1}. ${esc(st.t)}</b><p class="muted small">${esc(st.d)}</p></div></div>`; }).join('')}</div>`
+  : `<div class="card stack" style="margin-top:14px"><h3>💡 Dica</h3><p class="small muted">${F.mode === 'apertado' ? 'Guarde assim que o dinheiro entrar, não com o que sobrar no fim do mês. Mesmo pouco, o hábito importa mais que o valor.' : 'Primeiro uma reserva de emergência (de 3 a 6 meses dos seus gastos). Depois, metas maiores. Suas metas sobem um pouco a cada semana.'}</p></div>`}
+  <p class="muted small center" style="margin-top:16px">O Ascenda ajuda a organizar e criar hábitos. Não é aconselhamento financeiro profissional.</p>`;
+}
+
+/* ---------- Montar rotina (missões prontas) ---------- */
+function viewRotina() {
+  const recs = LIBRARY.filter(L => L.rec);
+  const allOn = recs.every(L => S.extra.includes(L.k));
+  const wk = Math.min(10, Math.ceil(Math.max(1, dayNum(today())) / 7) + (S.program.weekOffset || 0));
+  const item = L => {
+    const on = S.extra.includes(L.k), d = L.d ? L.d(wk) : diffFromMin(L.m(wk));
+    return `<div class="list-item"><div class="grow"><b class="small">${esc(L.t(wk))}</b><p class="muted" style="font-size:12px">${DIFF[d]} · +${10 * d} XP${L.rec ? ' · ⭐ recomendada' : ''}</p></div>
+      <button class="btn sm ${on ? '' : 'primary'}" data-a="lib-toggle" data-k="${L.k}">${on ? 'Remover' : 'Adicionar'}</button></div>`;
+  };
+  return `${header('Montar rotina')}
+  <div class="card stack">
+    <h3>🌱 Pacote recomeço</h3>
+    <p class="muted small">Para uma fase nova, com mais tempo para você: estudar, aprender algo, voltar a ler, malhar, cuidar da cabeça, cozinhar e organizar o dinheiro. São ${recs.length} missões que ficam um pouco mais difíceis a cada semana.</p>
+    <button class="btn ${allOn ? '' : 'primary'} block" data-a="lib-rec" ${allOn ? 'disabled' : ''}>${allOn ? '✅ Pacote adicionado' : 'Adicionar pacote recomeço'}</button>
+  </div>
+  <p class="muted small" style="margin:14px 0 4px">Ou escolha uma por uma. A dificuldade e o XP já vêm definidos. Hoje você tem <b>${questsFor(today()).length}</b> missões; se ficar pesado, oculte algumas em Perfil › Editar missões.</p>
+  <button class="card row" style="width:100%;text-align:left;margin-top:14px" data-a="open" data-sub="financas"><span style="font-size:28px">💰</span><div class="grow"><b>Desafios financeiros</b><p class="muted small">${S.fin ? 'Ativos · ' + FIN_MODES[S.fin.mode].name : 'Metas de guardar, limite de fim de semana e plano para sair das dívidas'}</p></div><span class="muted">›</span></button>
+  ${LIB_GROUPS.map(g => `<div class="section-title"><h3>${AREAS[g].icon} ${AREAS[g].name}</h3></div><div class="card">${LIBRARY.filter(L => L.area === g).map(item).join('')}</div>`).join('')}`;
 }
 
 /* ---------- Carta diária ---------- */
@@ -378,6 +535,8 @@ function viewTools() {
     ['lembretes', '⏰', 'Lembretes', 'Alarmes no Calendário'],
     ['travado', '🤔', 'Travado?', 'Destrave um hábito'],
     ['cartas', '🃏', 'Cartas', `${S.cards.length}/${CARDS.length} coletadas`],
+    ['rotina', '🌱', 'Montar rotina', 'Missões prontas'],
+    ['financas', '💰', 'Finanças', S.fin ? FIN_MODES[S.fin.mode].name : 'Dívidas e metas'],
   ];
   return `${header('Ferramentas', false)}<div class="grid">${tools.map(([id, e, n, d]) =>
     `<button class="tool" data-a="open" data-sub="${id}"><span class="emoji">${e}</span><b>${n}</b><span class="muted small">${d}</span></button>`).join('')}</div>`;
@@ -640,7 +799,8 @@ function viewProgresso() {
     return `<span class="${cls} ${d === t ? 'today' : ''}" title="Dia ${i + 1}"></span>`;
   }).join('');
   const last = Array.from({ length: 14 }, (_, i) => addDays(t, i - 13)).filter(d => d >= P.start);
-  const areaStats = S.profile.areas.concat(S.custom.length ? ['custom'] : []).map(a => {
+  const libAreas = [...new Set(LIBRARY.filter(L => S.extra.includes(L.k)).map(L => L.area))];
+  const areaStats = S.profile.areas.concat(libAreas, S.custom.length ? ['custom'] : []).map(a => {
     let tot = 0, ok = 0;
     for (let i = 0; i < nToday; i++) {
       const d = addDays(P.start, i), rec = dayRec(d);
@@ -711,6 +871,7 @@ function viewPerfil() {
     return `<div class="stat center" style="${on ? '' : 'opacity:.35'}"><div style="font-size:26px">${on ? a.icon : '🔒'}</div><b style="font-size:13px">${a.name}</b><span class="muted" style="font-size:11px">${a.desc}</span></div>`; }).join('')}</div>
   <div class="section-title"><h3>Gerenciar</h3></div>
   <div class="card">
+    <div class="list-item" data-a="open" data-sub="rotina"><span>🌱</span><b class="grow">Montar rotina (missões prontas)</b><span class="muted">›</span></div>
     <div class="list-item" data-a="open" data-sub="missoes"><span>📝</span><b class="grow">Editar missões</b><span class="muted">›</span></div>
     <div class="list-item" data-a="open" data-sub="cartas"><span>🃏</span><b class="grow">Coleção de cartas</b><span class="muted">›</span></div>
     <div class="list-item" data-a="open" data-sub="lembretes"><span>⏰</span><b class="grow">Lembretes</b><span class="muted">›</span></div>
@@ -723,9 +884,9 @@ function viewMissoes() {
   return `${header('Editar missões')}
   <p class="muted small" style="margin-bottom:12px">Oculte missões do programa, reordene ou crie as suas.</p>
   <div class="card">${qs.map((q, i) => { const hid = S.hidden.includes(q.id);
-    return `<div class="list-item" style="${hid ? 'opacity:.45' : ''}"><span>${(AREAS[q.area] || AREAS.custom).icon}</span><div class="grow"><b class="small">${esc(q.title)}</b><p class="muted" style="font-size:12px">${q.custom ? 'Personalizada' : 'Programa'} · ${DIFF[q.diff]}</p></div>
+    return `<div class="list-item" style="${hid ? 'opacity:.45' : ''}"><span>${(AREAS[q.area] || AREAS.custom).icon}</span><div class="grow"><b class="small">${esc(q.title)}</b><p class="muted" style="font-size:12px">${q.custom ? 'Personalizada' : q.lib ? 'Pronta' : 'Programa'} · ${DIFF[q.diff]}</p></div>
       <button class="btn sm" data-a="mv" data-id="${q.id}" data-d="-1" ${i === 0 ? 'disabled' : ''}>↑</button><button class="btn sm" data-a="mv" data-id="${q.id}" data-d="1" ${i === qs.length - 1 ? 'disabled' : ''}>↓</button>
-      ${q.custom ? `<button class="btn sm" data-a="nq-edit" data-id="${q.id}">✎</button>` : `<button class="btn sm" data-a="hide" data-id="${q.id}">${hid ? 'Mostrar' : 'Ocultar'}</button>`}</div>`; }).join('')}</div>
+      ${q.custom ? `<button class="btn sm" data-a="nq-edit" data-id="${q.id}">✎</button>` : q.lib ? `<button class="btn sm" data-a="lib-toggle" data-k="${q.id.slice(2)}">Remover</button>` : `<button class="btn sm" data-a="hide" data-id="${q.id}">${hid ? 'Mostrar' : 'Ocultar'}</button>`}</div>`; }).join('')}</div>
   <button class="btn primary block" style="margin-top:12px" data-a="new-quest">＋ Nova missão</button>`;
 }
 
@@ -738,7 +899,7 @@ function viewConfig() {
     <button class="btn primary block" data-a="cf-save">Salvar</button>
   </div>
   <div class="section-title"><h3>Áreas do programa</h3></div>
-  <div class="card row wrap">${Object.entries(AREAS).filter(([k]) => k !== 'custom').map(([k, v]) => `<button class="chip ${p.areas.includes(k) ? 'on' : ''}" data-a="cf-area" data-k="${k}">${v.icon} ${v.name}</button>`).join('')}</div>
+  <div class="card row wrap">${CORE_AREAS.map(k => [k, AREAS[k]]).map(([k, v]) => `<button class="chip ${p.areas.includes(k) ? 'on' : ''}" data-a="cf-area" data-k="${k}">${v.icon} ${v.name}</button>`).join('')}</div>
   <div class="section-title"><h3>Dificuldade</h3></div>
   <div class="card row"><div class="grow"><b>💀 Modo Difícil</b><p class="muted small">Exige 100% das missões. Dia perdido: −50 XP e −25 moedas.</p></div>
     <label class="switch"><input type="checkbox" ${p.hardMode ? 'checked' : ''} data-c="cf-hard"><span></span></label></div>
@@ -793,12 +954,71 @@ const actions = {
   },
   'day': el => { UI.viewDate = addDays(UI.viewDate, +el.dataset.d); render(); },
   'day-today': () => { UI.viewDate = today(); render(); },
-  'new-quest': () => newQuestModal(),
+  'new-quest': addQuestChooser,
+  'nq-new': () => newQuestModal(),
   'nq-edit': el => newQuestModal(el.dataset.id),
-  'nq-diff': el => { $('#nq-diff').value = el.dataset.v; el.parentElement.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); },
+  'nq-min': el => { UI.nqMin = +el.dataset.v; el.parentElement.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); nqPreview(); },
+  'lib-toggle': el => { const k = el.dataset.k; S.extra = S.extra.includes(k) ? S.extra.filter(x => x !== k) : [...S.extra, k]; S.routineSeen = true; commit(); },
+  'lib-rec': () => { for (const L of LIBRARY) if (L.rec && !S.extra.includes(L.k)) S.extra.push(L.k); S.routineSeen = true; commit(); toast('🌱 Pacote recomeço adicionado às missões de hoje'); },
+  'routine-dismiss': () => { S.routineSeen = true; commit(); },
+
+  'fin-mode': el => { UI.finMode = el.dataset.v; render(); },
+  'fin-start': () => {
+    const mode = UI.finMode || (S.fin && S.fin.mode); if (!mode) return;
+    const income = Math.max(0, +$('#fin-income').value || 0);
+    S.fin = Object.assign({ debts: [], spends: [], saves: [], noSpend: [], steps: [] }, S.fin || {}, { mode, income });
+    UI.finSetup = false; UI.finMode = null; commit(); scrollTo(0, 0);
+    toast(mode === 'quebrado' ? '🧭 Modo recuperação ativado. Um passo de cada vez.' : '💰 Desafios financeiros ativados');
+  },
+  'fin-edit': () => { UI.finSetup = true; UI.finMode = S.fin.mode; render(); scrollTo(0, 0); },
+  'fin-cancel': () => { UI.finSetup = false; UI.finMode = null; render(); },
+  'fin-upgrade': () => { UI.finSetup = true; UI.finMode = 'apertado'; render(); scrollTo(0, 0); },
+  'fin-save': () => {
+    const v = parseFloat(String(prompt('Quanto você guardou (R$)?') || '').replace(',', '.'));
+    if (!(v > 0)) return;
+    S.fin.saves.push({ date: today(), v }); gain(10); finCheck(); commit(); toast(`🐷 ${brl(v)} guardados. +10 XP`);
+  },
+  'sp-add': () => openModal(`<div class="stack"><h2>Novo gasto</h2>
+    <input id="sp-v" type="number" inputmode="decimal" placeholder="Valor (R$)">
+    <select id="sp-cat">${SPEND_CATS.map(c => `<option>${c}</option>`).join('')}</select>
+    <input id="sp-note" placeholder="Observação (opcional)" maxlength="60">
+    <button class="btn primary block" data-a="sp-save">Registrar</button><button class="btn block" data-a="close">Cancelar</button></div>`),
+  'sp-save': () => {
+    const v = parseFloat(String($('#sp-v').value).replace(',', '.')); if (!(v > 0)) return toast('Digite o valor');
+    S.fin.spends.push({ id: uid(), date: today(), v, cat: $('#sp-cat').value, note: $('#sp-note').value.trim() });
+    S.fin.noSpend = S.fin.noSpend.filter(x => x !== today());
+    closeModal(); completeQuest('f-anotar'); commit();
+    const T = finTargets(), wd = parseD(today()).getDay();
+    if ((wd === 6 || wd === 0) && weekendSpent(today()) > T.weekend) toast(`⚠️ Passou do limite do fim de semana (${brl(T.weekend)})`);
+  },
+  'sp-none': () => { S.fin.noSpend.push(today()); completeQuest('f-anotar'); commit(); toast('✅ Dia sem gastos registrado'); },
+  'sp-del': el => { S.fin.spends = S.fin.spends.filter(x => x.id !== el.dataset.id); commit(); },
+  'debt-add': () => openModal(`<div class="stack"><h2>Nova dívida</h2>
+    <input id="db-n" placeholder="Para quem? Ex.: Cartão Nubank" maxlength="40">
+    <input id="db-t" type="number" inputmode="decimal" placeholder="Quanto falta pagar (R$)">
+    <input id="db-r" type="number" inputmode="decimal" placeholder="Juros ao mês em % (opcional)">
+    <button class="btn primary block" data-a="debt-save">Adicionar</button><button class="btn block" data-a="close">Cancelar</button></div>`),
+  'debt-save': () => {
+    const name = $('#db-n').value.trim(), total = parseFloat(String($('#db-t').value).replace(',', '.'));
+    if (!name || !(total > 0)) return toast('Preencha nome e valor');
+    S.fin.debts.push({ id: uid(), name, total, paid: 0, rate: parseFloat(String($('#db-r').value).replace(',', '.')) || 0 });
+    if (!S.fin.steps.includes(1)) S.fin.steps.push(1);
+    closeModal(); commit();
+  },
+  'debt-pay': el => {
+    const x = S.fin.debts.find(d => d.id === el.dataset.id);
+    const v = parseFloat(String(prompt(`Quanto você pagou de "${x.name}" (R$)?`) || '').replace(',', '.'));
+    if (!(v > 0)) return;
+    x.paid = Math.min(x.total, x.paid + v); gain(15);
+    commit();
+    if (debtLeft(x) === 0) celebrate('Dívida quitada! 🎉', `${x.name} está zerada. Uma a menos.`); else toast(`Pagamento registrado. +15 XP`);
+  },
+  'debt-del': el => { if (confirm('Excluir esta dívida?')) { S.fin.debts = S.fin.debts.filter(d => d.id !== el.dataset.id); commit(); } },
+  'fin-step': el => { const i = +el.dataset.i; S.fin.steps = S.fin.steps.includes(i) ? S.fin.steps.filter(x => x !== i) : [...S.fin.steps, i]; commit(); },
   'nq-save': el => {
     const title = $('#nq-title').value.trim(); if (!title) return toast('Dê um nome para a missão');
-    const data = { title, area: $('#nq-area').value, diff: +$('#nq-diff').value };
+    const e = estimateQuest(title, UI.nqMin);
+    const data = { title, area: $('#nq-area').value, diff: e.d, min: UI.nqMin };
     if (el.dataset.id) Object.assign(S.custom.find(x => x.id === el.dataset.id), data);
     else S.custom.push({ id: 'c-' + uid(), from: today(), ...data });
     closeModal(); commit();
@@ -947,6 +1167,7 @@ const changes = {
   },
 };
 const inputs = {
+  'nq-title': nqPreview,
   'ex-search': el => { UI.exQ = el.value; const html = exercisePicker(el.value, UI.exEq || 'todos'); const tmp = document.createElement('div'); tmp.innerHTML = html; $('#ex-list').innerHTML = tmp.querySelector('#ex-list').innerHTML; },
   'food-search': el => { const tmp = document.createElement('div'); tmp.innerHTML = foodPicker(el.value); $('#food-list').innerHTML = tmp.querySelector('#food-list').innerHTML; },
 };
