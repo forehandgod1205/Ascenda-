@@ -303,3 +303,14 @@ p { margin: 0; }
 .modal .grabber { width: 40px; height: 5px; border-radius: 99px; background: var(--line); margin: -8px auto 14px; }
 .toast { max-width: calc(100% - 32px); text-align: center; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ---------- v4 ---------- */
+.toast.has-undo { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; }
+.toast button { background: var(--bg); color: var(--text); border-radius: 999px; padding: 6px 12px; font-weight: 800; font-size: 13px; }
+.mood-card { margin-top: 10px; }
+.mood-card .row { margin-top: 8px; gap: 6px; }
+.mood-card .chip { justify-content: center; font-size: 22px; padding: 6px 0; }
+.bars.mood { height: 70px; }
+.bars.mood span { background: linear-gradient(to top, var(--accent), var(--gold)); }
+.bars.mood span.zero { background: var(--surface-2); }
+a.option { display: block; }

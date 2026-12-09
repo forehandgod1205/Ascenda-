@@ -347,6 +347,7 @@ const ACHIEVEMENTS = [
   { id: 'f600', icon: '🎓', name: 'Estudioso', desc: '10 horas de foco', test: s => sum(s.focus, 'min') >= 600 },
   { id: 'debt1', icon: '💳', name: 'Uma a menos', desc: 'Quite uma dívida', test: s => !!s.fin && s.fin.debts.some(x => x.total > 0 && x.paid >= x.total) },
   { id: 'save4', icon: '🐷', name: 'Cofrinho', desc: 'Guarde dinheiro em 4 semanas diferentes', test: s => !!s.fin && new Set(s.fin.saves.map(x => weekStart(x.date))).size >= 4 },
+  { id: 'book1', icon: '📕', name: 'Livro fechado', desc: 'Termine de ler um livro de verdade', test: s => (s.booksDone || []).length >= 1 },
   { id: 'hard', icon: '💀', name: 'Sem desculpas', desc: 'Ative o Modo Difícil', test: s => s.profile.hardMode },
 ];
 
@@ -367,3 +368,13 @@ const SHOP = {
   freezePrice: 60,
   maxFreezes: 5,
 };
+
+// Treinos prontos. Cada item: [exercício, séries, repetições ou tempo]. Versão curta = 4 primeiros, 2 séries (~20 min).
+const WORKOUT_PLANS = [
+  { id: 'casa-a', where: 'casa', name: 'Casa A · Empurrar e pernas', ex: [['Agachamento livre', 3, 15], ['Flexão de braço', 3, 10], ['Afundo alternado', 3, 10], ['Mergulho na cadeira', 3, 10], ['Prancha', 3, '30s'], ['Elevação de quadril', 3, 15]] },
+  { id: 'casa-b', where: 'casa', name: 'Casa B · Costas e abdômen', ex: [['Remada com mochila', 3, 12], ['Superman', 3, 12], ['Agachamento sumô', 3, 15], ['Prancha lateral', 3, '20s'], ['Abdominal bicicleta', 3, 20], ['Panturrilha em pé', 3, 20]] },
+  { id: 'casa-c', where: 'casa', name: 'Casa C · Condicionamento', ex: [['Polichinelo', 3, '40s'], ['Agachamento com salto', 3, 10], ['Flexão inclinada', 3, 12], ['Escalador', 3, '30s'], ['Burpee', 3, 8], ['Prancha', 3, '40s']] },
+  { id: 'acad-a', where: 'academia', name: 'Academia A · Peito, ombro e pernas', ex: [['Supino reto', 3, 10], ['Agachamento', 3, 10], ['Desenvolvimento com halteres', 3, 10], ['Leg press', 3, 12], ['Tríceps na polia', 3, 12], ['Prancha', 3, '40s']] },
+  { id: 'acad-b', where: 'academia', name: 'Academia B · Costas e posterior', ex: [['Puxada frontal', 3, 10], ['Levantamento terra romeno', 3, 10], ['Remada baixa', 3, 10], ['Cadeira flexora', 3, 12], ['Rosca direta', 3, 12], ['Abdominal', 3, 15]] },
+  { id: 'acad-c', where: 'academia', name: 'Academia C · Completo', ex: [['Agachamento búlgaro', 3, 10], ['Supino inclinado com halteres', 3, 10], ['Remada curvada', 3, 10], ['Elevação lateral', 3, 12], ['Panturrilha', 3, 15], ['Esteira inclinada', 1, '10 min']] },
+];

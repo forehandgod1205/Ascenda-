@@ -52,7 +52,8 @@ function blank() {
     rewards: [{ id: uid(), name: 'Assistir um episódio', price: 80 }, { id: uid(), name: 'Sobremesa favorita', price: 150 }],
     theme: 'esmeralda', ownedThemes: ['esmeralda'], frame: null, ownedFrames: [],
     achievements: [], stats: { questsDone: 0, penalties: 0 }, reminders: null,
-    lastReview: null, installDismissed: false,
+    lastReview: null, installDismissed: false, lastBackup: null, easeAll: null, boostAsk: false, boostAsked: null,
+    moods: {}, reading: null, readLog: [], booksDone: [], focusTopic: '',
   };
 }
 let S;
@@ -90,7 +91,7 @@ const SLOT_OF = {
 function questsFor(d, includeHidden = false) {
   const p = S.profile, b = p.baseline, n = Math.max(1, dayNum(d));
   const wk = Math.min(10, Math.ceil(n / 7) + (S.program.weekOffset || 0));
-  const w = area => (S.ease[area] && d <= S.ease[area]) ? Math.max(1, wk - 2) : wk;
+  const w = area => ((S.ease[area] && d <= S.ease[area]) || (S.easeAll && d <= S.easeAll)) ? Math.max(1, wk - 2) : wk;
   const has = a => p.areas.includes(a);
   const list = [];
   const add = q => { q.diff = q.diff || diffOf(w(q.area)); q.xp = 10 * q.diff; q.slot = SLOT_OF[q.id] || 'dia'; list.push(q); };
@@ -246,7 +247,18 @@ function rollover() {
     }
   }
   if (d >= addDays(start, -1)) S.lastProcessed = d;
+  if (log.ok + log.frozen + log.missed) autoDifficulty(log);
   return log;
+}
+
+// O app ajusta a dificuldade sozinho: 3 dias seguidos abaixo de 50% → alivia por 5 dias;
+// 7 dias seguidos com 100% → sugere subir um nível.
+function autoDifficulty(log) {
+  const t = today(), start = S.program.start, past = n => Array.from({ length: n }, (_, i) => addDays(t, -i - 1)).filter(x => x >= start);
+  const l3 = past(3);
+  if (l3.length === 3 && l3.every(x => ratio(x) < 0.5) && !(S.easeAll && S.easeAll >= t)) { S.easeAll = addDays(t, 4); log.eased = true; }
+  const l7 = past(7);
+  if (l7.length === 7 && l7.every(x => ratio(x) >= 1) && (S.program.weekOffset || 0) < 9 && (!S.boostAsked || diffDays(S.boostAsked, t) >= 7)) { S.boostAsk = true; S.boostAsked = t; }
 }
 
 function checkAchievements() {
@@ -262,11 +274,13 @@ function commit() { checkAchievements(); save(); render(); }
 
 /* ---------- Feedback ---------- */
 let toastTimer;
-function toast(msg) {
+function toast(msg, undo) {
   document.querySelectorAll('.toast').forEach(t => t.remove());
-  const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg;
+  const el = document.createElement('div'); el.className = 'toast' + (undo ? ' has-undo' : ''); el.textContent = msg;
+  UI.undo = undo || null;
+  if (undo) { const b = document.createElement('button'); b.textContent = 'Desfazer'; b.dataset.a = 'undo'; el.appendChild(b); }
   document.body.appendChild(el);
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.remove(), 2600);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.remove(); UI.undo = null; }, undo ? 4000 : 2600);
 }
 function floatXP(txt) {
   const p = UI.tap || { x: innerWidth / 2, y: innerHeight / 2 }; UI.tap = null;
@@ -311,7 +325,7 @@ function render() {
   if (!S.profile) { app.className = 'no-nav'; app.innerHTML = viewOnboarding(); $('#nav').innerHTML = ''; return; }
   app.className = '';
   const views = { hoje: viewHoje, ferramentas: viewTools, progresso: viewProgresso, loja: viewLoja, perfil: viewPerfil };
-  const subs = { foco: viewFoco, meditacao: viewMeditacao, diario: viewDiario, treino: viewTreino, calorias: viewCalorias, livros: viewLivros, tela: viewTela, lembretes: viewLembretes, travado: viewTravado, cartas: viewCartas, config: viewConfig, missoes: viewMissoes, rotina: viewRotina, financas: viewFinancas };
+  const subs = { foco: viewFoco, meditacao: viewMeditacao, diario: viewDiario, treino: viewTreino, calorias: viewCalorias, livros: viewLivros, tela: viewTela, lembretes: viewLembretes, travado: viewTravado, cartas: viewCartas, config: viewConfig, missoes: viewMissoes, rotina: viewRotina, financas: viewFinancas, sos: viewSOS };
   app.innerHTML = UI.sub ? subs[UI.sub]() : views[UI.tab]();
   UI.justDone = null; // a animação de "concluída" roda só uma vez
   const tabs = [['hoje', '🏠', 'Hoje'], ['ferramentas', '🧰', 'Ferramentas'], ['progresso', '📈', 'Progresso'], ['loja', '🛒', 'Loja'], ['perfil', '👤', 'Perfil']];
@@ -438,6 +452,10 @@ function viewHoje() {
     S.profile.workHours === undefined ? `<div class="card stack banner"><h3>⏰ Quantas horas você trabalha por dia?</h3><p class="small muted">Para as missões caberem no seu tempo livre.</p><div class="row wrap">${WORK_OPTS.map(([h]) => `<button class="chip" data-a="set-work" data-v="${h}">${h ? h + (h === 10 ? 'h+' : 'h') : 'Não trabalho'}</button>`).join('')}</div></div>` : '',
     !S.routineSeen && !S.extra.length ? `<div class="card stack banner"><div class="row between"><h3>🌱 Monte sua rotina</h3><button class="icon-btn sm" data-a="routine-dismiss" aria-label="Fechar">✕</button></div><p class="small muted">Estudar, aprender algo novo, voltar a ler, malhar, cuidar da casa e da cabeça. Missões prontas, com dificuldade e XP definidos.</p><button class="btn primary block" data-a="open" data-sub="rotina">Ver missões prontas</button></div>` : '',
     hour >= 18 && left > 0 && S.streak >= 2 ? `<div class="card tight row banner risk"><span style="font-size:22px">🔥</span><p class="small grow">Sua sequência de <b>${S.streak} dias</b> está em jogo: faltam <b>${left}</b> ${left === 1 ? 'missão' : 'missões'}.${rec.light ? '' : ' Sem tempo? Use o Dia corrido.'}</p></div>` : '',
+    S.boostAsk ? `<div class="card stack banner" style="border-color:var(--accent)"><h3>🚀 7 dias com 100%!</h3><p class="small muted">Você está pronto para missões um pouco mais desafiadoras. Quer subir um nível?</p><div class="row"><button class="btn primary grow" data-a="boost" data-v="1">Subir</button><button class="btn grow" data-a="boost" data-v="0">Agora não</button></div></div>` : '',
+    S.easeAll && S.easeAll >= t ? `<div class="card tight row banner"><span style="font-size:22px">😌</span><p class="small grow">Os últimos dias foram pesados, então aliviei suas missões até ${fmtDate(S.easeAll)}: consistência primeiro.</p></div>` : '',
+    ...billsDue().map(b => `<div class="card tight row banner risk"><span style="font-size:22px">🧾</span><p class="small grow"><b>${esc(b.name)}</b> (${brl(b.v)}) ${b.days < 0 ? `venceu há ${-b.days} dia(s)` : b.days === 0 ? 'vence hoje' : `vence em ${b.days} dia(s)`}</p><button class="btn sm primary" data-a="bill-pay" data-id="${b.id}">Paguei</button></div>`),
+    dayNum(t) >= 7 && (!S.lastBackup || diffDays(S.lastBackup, t) >= 14) ? `<div class="card tight row banner"><span style="font-size:22px">💾</span><p class="small grow">${S.lastBackup ? `Último backup há ${diffDays(S.lastBackup, t)} dias.` : 'Você ainda não fez backup.'} Seus dados ficam só neste celular.</p><button class="btn sm primary" data-a="backup">Salvar</button></div>` : '',
   ].join('');
   const groups = SLOTS.map(([k, label]) => {
     const g = qs.filter(q => q.slot === k); if (!g.length) return '';
@@ -462,10 +480,11 @@ function viewHoje() {
     <div class="progress thin" style="margin-top:6px"><span style="width:${clamp(n / P.length * 100, 0, 100)}%"></span></div>
   </div>
   ${weekStrip(d)}
+  ${isToday && S.moods[t] === undefined ? `<div class="card tight mood-card"><p class="small muted">Como você está hoje?</p><div class="row">${MOODS.map((e, i) => `<button class="chip grow" data-a="mood-day" data-v="${i}" aria-label="Humor ${i + 1}">${e}</button>`).join('')}</div></div>` : ''}
   ${isToday ? `<div class="timebar"><span class="small grow">⏱️ ~${mins} min de missões · ideal até ~${budget} min${isWorkday(d) ? ' (dia de trabalho)' : ' (folga)'}${mins > budget * 1.25 && !rec.light ? ' · <b style="color:var(--gold)">pesado</b>' : ''}</span><button class="btn sm ${rec.light ? 'primary' : ''}" data-a="light">${rec.light ? '😮‍💨 Dia corrido' : 'Dia corrido?'}</button></div>` : ''}
   ${isToday && rec.light ? '<p class="muted small" style="margin:6px 2px 0">Tudo na versão mínima e as missões longas saem de hoje. Fazer o mínimo também conta. 💪</p>' : ''}
   ${groups || '<div class="card muted" style="margin-top:14px">Nenhuma missão. Adicione uma abaixo.</div>'}
-  ${isToday ? `<div class="row" style="margin-top:16px"><button class="btn grow" data-a="new-quest">＋ Missão</button><button class="btn grow" data-a="open" data-sub="travado">🤔 Travado?</button></div>` : `<button class="btn block" style="margin-top:16px" data-a="day-today">Voltar para hoje</button>`}
+  ${isToday ? `<div class="row" style="margin-top:16px"><button class="btn grow" data-a="new-quest">＋ Missão</button><button class="btn grow" data-a="open" data-sub="travado">🤔 Travado?</button></div><div class="row" style="margin-top:10px"><button class="btn grow" data-a="open" data-sub="sos">🫂 Dia ruim</button>${S.fin ? `<button class="btn grow" data-a="sp-add">💸 Gasto</button>` : ""}</div>` : `<button class="btn block" style="margin-top:16px" data-a="day-today">Voltar para hoje</button>`}
   <div class="section-title"><h3>Atalhos</h3></div>
   <div class="grid-3">
     <button class="tool" data-a="open" data-sub="foco"><span class="emoji">⏱️</span><b class="small">Foco</b></button>
@@ -548,6 +567,56 @@ function finCheck() {
   if (wd === 0 && weekSaved(t) >= T.save) completeQuest('f-guardar');
 }
 
+/* Contas fixas: vencem todo mês no mesmo dia. */
+const monthKey = d => d.slice(0, 7);
+function billDue(b, d = today()) {
+  const [y, m] = d.split('-').map(Number), last = new Date(y, m, 0).getDate();
+  return `${y}-${z(m)}-${z(Math.min(b.day, last))}`;
+}
+const billPaid = (b, d = today()) => ((S.fin.billsPaid || {})[monthKey(d)] || []).includes(b.id);
+function billsDue() {
+  if (!S.fin || !S.fin.bills) return [];
+  const t = today();
+  return S.fin.bills.filter(b => !billPaid(b)).map(b => ({ ...b, days: diffDays(t, billDue(b)) })).filter(b => b.days <= 2);
+}
+
+/* Previsão de quitação: simula mês a mês, com juros, pagando o valor mensal na dívida-foco (menor primeiro). */
+function debtForecast(monthly) {
+  const ds = S.fin.debts.filter(x => debtLeft(x) > 0).map(x => ({ id: x.id, b: debtLeft(x), r: (x.rate || 0) / 100 }));
+  if (!ds.length || !(monthly > 0)) return null;
+  const done = {};
+  for (let m = 1; m <= 120; m++) {
+    ds.forEach(x => { if (x.b > 0) x.b *= 1 + x.r; });
+    let pay = monthly;
+    for (const x of ds.filter(x => x.b > 0).sort((a, b) => a.b - b.b)) { const p = Math.min(pay, x.b); x.b -= p; pay -= p; if (x.b <= 0.01) { x.b = 0; done[x.id] = m; } if (pay <= 0) break; }
+    if (ds.every(x => x.b === 0)) return { months: m, done };
+  }
+  return { months: null, done };
+}
+const monthName = n => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + n); return d.toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' }); };
+
+function finExtrasHTML() {
+  const F = S.fin, t = today(), bills = F.bills || [];
+  // Gastos do mês por categoria
+  const mk = monthKey(t), ms = F.spends.filter(x => monthKey(x.date) === mk);
+  const cats = SPEND_CATS.map(c => ({ c, v: sum(ms.filter(x => x.cat === c), 'v') })).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
+  const max = Math.max(1, ...cats.map(x => x.v));
+  const fc = F.monthly ? debtForecast(F.monthly) : null;
+  const totalLeft = F.debts.reduce((s, x) => s + debtLeft(x), 0);
+  return `
+  ${totalLeft > 0 ? `<div class="card stack" style="margin-top:10px"><h3>🗓️ Quando fico livre?</h3>
+    ${F.monthly ? (fc && fc.months ? `<p>Pagando <b>${brl(F.monthly)}</b> por mês, você quita tudo em <b>~${fc.months} ${fc.months === 1 ? 'mês' : 'meses'}</b> (${monthName(fc.months)}).</p>
+      ${F.debts.filter(x => fc.done[x.id]).map(x => `<div class="row between small"><span>${esc(x.name)}</span><span class="muted">${monthName(fc.done[x.id])}</span></div>`).join('')}`
+      : `<p class="small" style="color:var(--gold)">Com ${brl(F.monthly)} por mês os juros crescem mais rápido que o pagamento. Vale tentar negociar um desconto ou parcelamento sem juros.</p>`) : '<p class="small muted">Diga quanto consegue pagar por mês, somando todas as dívidas, e o app calcula quando você fica livre.</p>'}
+    <button class="btn sm" data-a="fin-monthly">${F.monthly ? 'Mudar valor mensal' : 'Definir quanto posso pagar'}</button></div>` : ''}
+  <div class="section-title"><h3>🧾 Contas fixas</h3><button class="btn sm" data-a="bill-add">＋ Conta</button></div>
+  <div class="card">${bills.map(b => { const paid = billPaid(b), days = diffDays(t, billDue(b));
+    return `<div class="list-item"><div class="grow"><b class="small">${esc(b.name)}</b><p class="muted small">${brl(b.v)} · todo dia ${b.day}${paid ? ' · ✅ paga este mês' : days < 0 ? ` · <span style="color:var(--danger)">atrasada</span>` : days <= 2 ? ' · vence logo' : ''}</p></div>
+      ${paid ? '' : `<button class="btn sm primary" data-a="bill-pay" data-id="${b.id}">Paguei</button>`}<button class="btn sm" data-a="bill-del" data-id="${b.id}">✕</button></div>`; }).join('') || '<p class="muted small">Aluguel, luz, internet, parcela do acordo… O app avisa na tela Hoje 2 dias antes de vencer.</p>'}</div>
+  <div class="section-title"><h3>📊 Gastos do mês</h3><b class="small">${brl(sum(ms, 'v'))}</b></div>
+  <div class="card stack">${cats.map(x => `<div><div class="row between small"><span>${x.c}</span><b>${brl(x.v)}</b></div><div class="progress thin" style="margin-top:4px"><span style="width:${x.v / max * 100}%"></span></div></div>`).join('') || '<p class="muted small">Registre seus gastos para ver para onde o dinheiro vai.</p>'}</div>`;
+}
+
 function viewFinancas() {
   if (!S.fin || UI.finSetup) {
     const sel = UI.finMode || (S.fin && S.fin.mode);
@@ -594,6 +663,7 @@ function viewFinancas() {
       <div class="row">${left > 0 ? `<button class="btn sm primary" data-a="debt-pay" data-id="${x.id}">Paguei</button>` : ''}<button class="btn sm" data-a="debt-del" data-id="${x.id}">Excluir</button></div></div>`; }).join('')}
     <p class="muted small" style="margin-top:8px">“Foque nesta” = a menor dívida (método bola de neve): pague o mínimo nas outras e jogue o que sobrar nela. Quitar a primeira rápido dá ânimo para as próximas.</p>`
     : `<div class="card"><p class="muted small">${F.mode === 'quebrado' ? 'Cadastre suas dívidas para ver quanto falta e qual atacar primeiro.' : 'Nenhuma dívida cadastrada. 🙌'}</p></div>`}
+  ${finExtrasHTML()}
   ${F.mode === 'quebrado' ? `<div class="section-title"><h3>🧭 Plano para se reerguer</h3><span class="muted small">${F.steps.length}/${RECOVERY_STEPS.length}</span></div>
   <div class="card">${RECOVERY_STEPS.map((st, i) => { const ok = F.steps.includes(i); return `<div class="list-item" style="align-items:flex-start"><button class="check" style="${ok ? 'background:var(--accent);border-color:var(--accent)' : ''}" data-a="fin-step" data-i="${i}">${ok ? '✓' : ''}</button><div class="grow" style="${ok ? 'opacity:.6' : ''}"><b class="small">${i + 1}. ${esc(st.t)}</b><p class="muted small">${esc(st.d)}</p></div></div>`; }).join('')}</div>`
   : `<div class="card stack" style="margin-top:14px"><h3>💡 Dica</h3><p class="small muted">${F.mode === 'apertado' ? 'Guarde assim que o dinheiro entrar, não com o que sobrar no fim do mês. Mesmo pouco, o hábito importa mais que o valor.' : 'Primeiro uma reserva de emergência (de 3 a 6 meses dos seus gastos). Depois, metas maiores. Suas metas sobem um pouco a cada semana.'}</p></div>`}
@@ -679,6 +749,7 @@ function viewFoco() {
     <circle id="ring" cx="120" cy="120" r="${r}" stroke="var(--accent)" stroke-width="12" fill="none" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - frac)}"/></svg>
     <div class="t"><div class="center"><div id="tclock">${fmtClock(f.left)}</div><div class="muted small" style="font-size:14px;font-weight:600">${f.phase}</div></div></div></div>
   <div class="row"><button class="btn primary grow" data-a="foco-toggle">${f.running ? 'Pausar' : f.left < f.total ? 'Continuar' : 'Iniciar'}</button><button class="btn" data-a="foco-reset">Zerar</button></div>
+  <input id="f-topic" list="f-topics" data-c="f-topic" value="${esc(S.focusTopic)}" placeholder="O que você vai estudar? (opcional)" maxlength="40" style="margin-top:14px"><datalist id="f-topics">${[...new Set(S.focus.map(x => x.topic).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join("")}</datalist>
   <div class="card tight row" style="margin-top:16px"><span>📊</span><p class="grow small">Hoje: <b>${todayMin} min</b> de foco · Total: <b>${sum(S.focus, 'min')} min</b></p></div>
   <p class="muted small" style="margin-top:12px">Dica: ative o modo Foco do iPhone (Central de Controle) enquanto o timer roda. O timer continua contando mesmo se você sair do app.</p>`;
 }
@@ -691,7 +762,7 @@ function focoTick() {
     f.running = false; beep(); vibrate(400);
     if (f.phase === 'Foco') {
       const min = Math.round(f.total / 60);
-      S.focus.push({ date: today(), min }); gain(Math.round(min / 5) * 2);
+      S.focus.push({ date: today(), min, topic: S.focusTopic || undefined }); gain(Math.round(min / 5) * 2);
       autoComplete('foco', sum(S.focus.filter(x => x.date === today()), 'min'));
       const brk = f.preset >= 50 ? 10 : 5;
       T.foco = { total: brk * 60, left: brk * 60, running: false, phase: 'Pausa', preset: f.preset };
@@ -776,7 +847,8 @@ function viewTreino() {
   }
   const hist = [...S.workouts].sort((a, b) => b.start - a.start);
   return `${header('Treino')}
-  <button class="btn primary block" data-a="wk-start">Começar treino</button>
+  <button class="btn primary block" data-a="wk-start">Começar treino livre</button>
+  ${plansHTML()}
   <div class="grid-3" style="margin-top:14px">
     <div class="stat"><b>${S.workouts.length}</b><span class="muted small">treinos</span></div>
     <div class="stat"><b>${sum(S.workouts, 'min')}</b><span class="muted small">minutos</span></div>
@@ -827,7 +899,7 @@ function foodPicker(q = '') {
 
 /* Livros */
 function viewLivros() {
-  return `${header('Livros')}<p class="muted" style="margin-bottom:14px">As ideias principais de livros sobre hábitos e mente, resumidas em poucos minutos.</p>
+  return `${header('Livros')}${readingHTML()}<div class="section-title"><h3>Resumos</h3></div><p class="muted small" style="margin-bottom:12px">As ideias principais de livros sobre hábitos e mente, resumidas em poucos minutos.</p>
   ${BOOKS.map((b, i) => `<button class="card row" style="width:100%;text-align:left;margin-bottom:10px" data-a="book" data-i="${i}">
     <span style="font-size:28px">${S.booksRead.includes(i) ? '✅' : '📘'}</span><div class="grow"><b>${esc(b.t)}</b><p class="muted small">${esc(b.a)} · ${b.ideas.length} ideias</p></div><span class="muted">›</span></button>`).join('')}`;
 }
@@ -874,7 +946,11 @@ function viewLembretes() {
     <input type="time" value="${r.time}" data-c="rem-time" data-id="${r.id}" style="width:110px;padding:8px"></div>`).join('')}</div>
   <button class="btn sm" style="margin-top:10px" data-a="rem-add">＋ Lembrete</button>
   <button class="btn primary block" style="margin-top:16px" data-a="rem-export">Adicionar ao Calendário</button>
-  <p class="muted small" style="margin-top:10px">Abre um arquivo de calendário: toque em <b>Adicionar tudo</b>. Se você usa o app instalado na tela de início e nada acontecer, abra o Ascenda pelo Safari e faça isso por lá.</p>`;
+  <p class="muted small" style="margin-top:10px">Abre um arquivo de calendário: toque em <b>Adicionar tudo</b>. Se você usa o app instalado na tela de início e nada acontecer, abra o Ascenda pelo Safari e faça isso por lá.</p>
+  <div class="card stack" style="margin-top:16px"><h3>🔔 Notificações de verdade (grátis)</h3>
+    <p class="small muted">O app Atalhos do iPhone manda notificações no horário que você quiser:</p>
+    <p class="small">1. Abra o app <b>Atalhos</b> › aba <b>Automação</b> › <b>＋</b> › <b>Horário do Dia</b>.<br>2. Escolha o horário (ex.: 18:30) e <b>Diariamente</b>. Marque <b>Executar Imediatamente</b>.<br>3. Adicione a ação <b>Mostrar Notificação</b> e escreva, por exemplo: “💪 Hora do treino. Abra o Ascenda”.<br>4. Repita para cada lembrete (acordar, água, diário…).</p>
+    <p class="small muted">Dica: crie um para as 21h: “🔥 Já fechou suas missões de hoje?”.</p></div>`;
 }
 function exportICS() {
   const on = S.reminders.filter(r => r.on && r.time);
@@ -919,6 +995,93 @@ function viewCartas() {
     S.cards.includes(c.id) ? `<button class="mini-card mcard ${c.r}" style="min-height:92px;padding:10px" data-a="card" data-id="${c.id}">${esc(c.text.slice(0, 48))}${c.text.length > 48 ? '…' : ''}</button>` : `<div class="mini-card locked">🔒</div>`).join('')}</div>`).join('')}`;
 }
 
+/* Dia ruim: apoio rápido para dias emocionalmente pesados. */
+function viewSOS() {
+  const rec = dayRec(today());
+  return `${header('Dia ruim')}
+  <div class="card stack center" style="padding:22px 16px"><div style="font-size:52px">🫂</div><h2>Tá tudo bem não estar bem</h2>
+    <p class="muted">Dias assim passam. Hoje o objetivo é só atravessar o dia com o mínimo, sem se cobrar.</p>
+    ${rec.light ? '<p class="small" style="color:var(--accent)">✅ Dia corrido ativado: suas missões estão na versão mínima.</p>' : ''}</div>
+  <div class="section-title"><h3>Faça uma coisa de cada vez</h3></div>
+  <button class="option" data-a="open" data-sub="meditacao" data-min="2"><b>🌬️ Respirar 2 minutos</b><br><span class="muted small">Respiração guiada. Acalma o corpo, e a cabeça vem junto.</span></button>
+  <a class="option" href="sms:" style="color:inherit;text-decoration:none"><b>💬 Mandar mensagem para alguém</b><br><span class="muted small">Um amigo, alguém da família. Não precisa explicar nada: “oi, saudade, bora conversar?”</span></a>
+  <button class="option" data-a="open" data-sub="diario"><b>📓 Botar pra fora no diário</b><br><span class="muted small">Escrever o que está sentindo tira o peso da cabeça.</span></button>
+  <div class="option"><b>🚶 Sair 10 minutos</b><br><span class="muted small">Dar uma volta no quarteirão, pegar sol ou ar. Mudar de ambiente ajuda.</span></div>
+  <div class="option"><b>💧 Água, comida e banho</b><br><span class="muted small">O básico conta. Corpo cuidado aguenta melhor o dia.</span></div>
+  <div class="card stack" style="margin-top:16px;border-color:color-mix(in srgb, var(--danger) 50%, var(--line))">
+    <h3>Precisa conversar com alguém agora?</h3>
+    <p class="small muted">O CVV atende de graça, 24 horas, com sigilo. Se você estiver pensando em se machucar, ligue ou procure ajuda: você não precisa passar por isso sozinho.</p>
+    <a class="btn primary block" href="tel:188" style="text-decoration:none">📞 Ligar 188 (CVV)</a>
+    <a class="btn block" href="https://cvv.org.br" target="_blank" rel="noopener" style="text-decoration:none">Conversar por chat no site do CVV</a>
+    <p class="small muted">Em emergência, ligue 192 (SAMU).</p>
+  </div>`;
+}
+
+/* Humor do dia (um toque na Home) */
+const MOODS = ['😞', '😕', '😐', '🙂', '😄'];
+function moodHTML() {
+  const t = today(), days = Array.from({ length: 14 }, (_, i) => addDays(t, i - 13));
+  const vals = days.map(d => S.moods[d]);
+  if (!vals.some(v => v !== undefined)) return '';
+  // Compara o humor em dias com e sem treino e com e sem o horário de dormir cumprido.
+  const all = Object.keys(S.moods);
+  const did = (d, ids) => { const rec = dayRec(d); return ids.some(id => rec.done[id]) || (ids.includes('treino') && S.workouts.some(w => w.date === d)); };
+  const cmp = (ids, label) => {
+    const yes = all.filter(d => did(d, ids)).map(d => S.moods[d]), no = all.filter(d => !did(d, ids)).map(d => S.moods[d]);
+    if (yes.length < 3 || no.length < 3) return '';
+    const a = yes.reduce((x, y) => x + y, 0) / yes.length, b = no.reduce((x, y) => x + y, 0) / no.length;
+    if (Math.abs(a - b) < 0.4) return '';
+    return `<p class="small">${a > b ? '📈' : '📉'} Nos dias em que você ${label}, seu humor fica <b>${a > b ? 'melhor' : 'pior'}</b> (${MOODS[Math.round(a)]} contra ${MOODS[Math.round(b)]}).</p>`;
+  };
+  const ins = cmp(['ex-mover', 'p-treino-forca', 'treino'], 'treina') + cmp(['sono-deitar'], 'dorme no horário') + cmp(['p-coracao-conversar', 'p-social-sair', 'social'], 'conversa ou sai com alguém');
+  return `<div class="section-title"><h3>Humor</h3><span class="muted small">últimos 14 dias</span></div>
+  <div class="card stack"><div class="bars mood">${vals.map(v => `<span class="${v === undefined ? 'zero' : ''}" style="height:${v === undefined ? 4 : 20 + v * 20}%" title="${v === undefined ? '' : MOODS[v]}"></span>`).join('')}</div>
+  ${ins || '<p class="muted small">Registre o humor por mais alguns dias para ver o que te faz bem.</p>'}</div>`;
+}
+
+/* Livro atual (leitura de verdade) */
+const pagesToday = () => sum(S.readLog.filter(x => x.date === today()), 'p');
+function readingHTML() {
+  const r = S.reading;
+  if (!r) return `<div class="card stack"><h3>📖 Lendo agora</h3><p class="small muted">Cadastre o livro que você está lendo e acompanhe as páginas até o fim. As missões de leitura se completam sozinhas.</p><button class="btn primary block" data-a="read-new">Começar um livro</button>
+    ${S.booksDone.length ? `<p class="small muted">Livros terminados: ${S.booksDone.map(b => esc(b.t)).join(', ')}</p>` : ''}</div>`;
+  const pct = Math.round(r.cur / r.pages * 100);
+  return `<div class="card stack"><div class="row between"><div><p class="muted small">📖 Lendo agora</p><h3>${esc(r.t)}</h3></div><button class="btn sm" data-a="read-drop">Trocar</button></div>
+    <div class="row between small"><span>Página ${r.cur} de ${r.pages}</span><b>${pct}%</b></div><div class="progress"><span style="width:${pct}%"></span></div>
+    <p class="small muted">Hoje: ${pagesToday()} páginas${S.booksDone.length ? ` · ${S.booksDone.length} livro(s) terminado(s)` : ''}</p>
+    <button class="btn primary block" data-a="read-page">Atualizar página</button></div>`;
+}
+function readCheck() {
+  const p = pagesToday();
+  for (const q of questsFor(today())) { const m = q.title.match(/^Ler (\d+) páginas/); if (m && p >= +m[1]) completeQuest(q.id); }
+}
+
+/* Treinos prontos */
+function plansHTML() {
+  const next = WORKOUT_PLANS.filter(p => p.where === (UI.planWhere || 'casa'));
+  const idx = S.workouts.filter(w => w.plan && w.plan.startsWith(UI.planWhere || 'casa')).length % 3;
+  return `<div class="section-title"><h3>Treinos prontos</h3></div>
+  <div class="row" style="margin-bottom:10px">${[['casa', '🏠 Em casa'], ['academia', '🏋️ Academia']].map(([k, l]) => `<button class="chip grow ${(UI.planWhere || 'casa') === k ? 'on' : ''}" data-a="plan-where" data-v="${k}" style="justify-content:center">${l}</button>`).join('')}</div>
+  ${next.map((p, i) => `<div class="card stack" style="margin-bottom:10px;${i === idx ? 'border-color:var(--accent)' : ''}"><div class="row between"><b>${esc(p.name)}</b>${i === idx ? '<span class="chip on" style="padding:2px 8px;font-size:11px">próximo</span>' : ''}</div>
+    <p class="muted small">${p.ex.map(e => `${esc(e[0])} ${e[1]}×${e[2]}`).join(' · ')}</p>
+    <div class="row"><button class="btn sm grow" data-a="plan-go" data-id="${p.id}" data-short="1">⚡ Curto ~20 min</button><button class="btn sm primary grow" data-a="plan-go" data-id="${p.id}">Completo ~40 min</button></div></div>`).join('')}`;
+}
+
+/* Backup: no iPhone abre a folha de compartilhar (salvar em Arquivos, mandar no WhatsApp…); senão baixa o arquivo. */
+async function doBackup() {
+  const name = `ascenda-backup-${today()}.json`, data = JSON.stringify(S);
+  try {
+    const f = new File([data], name, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [f] })) {
+      await navigator.share({ files: [f], title: 'Backup do Ascenda' });
+      S.lastBackup = today(); commit(); return toast('💾 Backup salvo');
+    }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' })); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  S.lastBackup = today(); commit();
+}
+
 /* ---------- Progresso ---------- */
 function viewProgresso() {
   const t = today(), P = S.program, nToday = clamp(dayNum(t), 1, P.length), li = levelInfo(S.xp);
@@ -955,6 +1118,9 @@ function viewProgresso() {
   <div class="card"><div class="bars">${xpDays.map(v => `<span class="${v ? '' : 'zero'}" style="height:${v / xpMax * 100}%;background:var(--gold)"></span>`).join('')}</div></div>
   <div class="section-title"><h3>Por área</h3></div>
   <div class="card stack">${areaStats.map(s => `<div><div class="row between small"><span>${AREAS[s.a].icon} ${AREAS[s.a].name}</span><b>${s.pct}%</b></div><div class="progress" style="margin-top:6px"><span style="width:${s.pct}%"></span></div></div>`).join('')}</div>
+  ${moodHTML()}
+  ${(() => { const tp = {}; S.focus.forEach(x => { if (x.topic) tp[x.topic] = (tp[x.topic] || 0) + x.min; }); const arr = Object.entries(tp).sort((a, b) => b[1] - a[1]); if (!arr.length) return ''; const mx = arr[0][1];
+    return `<div class="section-title"><h3>Foco por assunto</h3></div><div class="card stack">${arr.map(([k, v]) => `<div><div class="row between small"><span>🎓 ${esc(k)}</span><b>${v >= 60 ? `${Math.floor(v / 60)}h${v % 60 ? ' ' + (v % 60) + 'min' : ''}` : v + ' min'}</b></div><div class="progress thin" style="margin-top:4px"><span style="width:${v / mx * 100}%"></span></div></div>`).join('')}</div>`; })()}
   <div class="section-title"><h3>Ferramentas</h3></div>
   <div class="grid">
     <div class="stat"><b>${sum(S.focus, 'min')}</b><span class="muted small">min de foco</span></div>
@@ -1041,7 +1207,8 @@ function viewConfig() {
     <button class="btn block" data-a="prog-restart">Recomeçar programa do dia 1</button></div>
   <div class="section-title"><h3>Backup</h3></div>
   <div class="card stack"><p class="muted small">Seus dados ficam só neste aparelho. Faça backup de vez em quando — se apagar os dados do Safari ou trocar de celular, é assim que você recupera tudo.</p>
-    <button class="btn block" data-a="backup">⬇️ Exportar backup</button>
+    <p class="small">${S.lastBackup ? `Último backup: ${fmtDate(S.lastBackup)}` : "Nenhum backup feito ainda."}</p>
+    <button class="btn block" data-a="backup">💾 Fazer backup agora</button>
     <label class="btn block">⬆️ Importar backup<input type="file" accept="application/json,.json" data-c="restore" class="hidden"></label></div>
   <div class="section-title"><h3>Zona de perigo</h3></div>
   <button class="btn danger block" data-a="wipe">Apagar todos os dados</button>
@@ -1070,6 +1237,7 @@ const actions = {
   'tab': el => { UI.tab = el.dataset.tab; UI.sub = null; UI.viewDate = today(); render(); scrollTo(0, 0); },
   'open': el => {
     UI.sub = el.dataset.sub; if (UI.sub === 'travado') UI.stuck = { step: 0 };
+    if (UI.sub === 'sos' && !dayRec(today()).light) { ensureDay(today()).light = true; save(); toast('😮‍💨 Dia corrido ativado: só o mínimo hoje'); }
     // Aberto a partir de uma missão: o timer já vem com o tempo dela.
     const m = +el.dataset.min;
     if (m && UI.sub === 'foco' && !(T.foco && T.foco.running)) T.foco = { total: m * 60, left: m * 60, running: false, phase: 'Foco', preset: m };
@@ -1077,6 +1245,50 @@ const actions = {
     closeModal(); render(); scrollTo(0, 0);
   },
   'goto': el => { UI.viewDate = el.dataset.d; render(); },
+  'undo': () => { const f = UI.undo; document.querySelectorAll('.toast').forEach(t => t.remove()); UI.undo = null; if (f) f(); },
+  'boost': el => { S.boostAsk = false; if (el.dataset.v === '1') { S.program.weekOffset = (S.program.weekOffset || 0) + 1; toast('🚀 Missões um nível acima. Bora!'); } commit(); },
+  'mood-day': el => { S.moods[today()] = +el.dataset.v; UI.mood = +el.dataset.v; commit(); toast(+el.dataset.v <= 1 ? 'Dia difícil? Tem o botão 🫂 Dia ruim aqui embaixo.' : 'Humor registrado'); },
+  'bill-add': () => openModal(`<div class="stack"><h2>Nova conta fixa</h2>
+    <input id="bl-n" placeholder="Ex.: Aluguel, luz, parcela do acordo" maxlength="40">
+    <input id="bl-v" type="text" inputmode="decimal" autocomplete="off" placeholder="Valor (R$)">
+    <input id="bl-d" type="text" inputmode="numeric" autocomplete="off" placeholder="Dia do vencimento (1 a 31)">
+    <button class="btn primary block" data-a="bill-save">Adicionar</button><button class="btn block" data-a="close">Cancelar</button></div>`),
+  'bill-save': () => {
+    const name = $('#bl-n').value.trim(), v = num($('#bl-v').value), day = Math.round(num($('#bl-d').value));
+    if (!name || !(v > 0) || !(day >= 1 && day <= 31)) return toast('Preencha nome, valor e dia (1 a 31)');
+    (S.fin.bills = S.fin.bills || []).push({ id: uid(), name, v, day }); closeModal(); commit();
+  },
+  'bill-pay': el => {
+    const k = monthKey(today()); S.fin.billsPaid = S.fin.billsPaid || {}; (S.fin.billsPaid[k] = S.fin.billsPaid[k] || []).push(el.dataset.id);
+    gain(5); commit(); toast('🧾 Conta paga. +5 XP');
+  },
+  'bill-del': el => { if (confirm('Excluir esta conta fixa?')) { S.fin.bills = S.fin.bills.filter(b => b.id !== el.dataset.id); commit(); } },
+  'fin-monthly': () => askNumber('Quanto você consegue pagar por mês?', 'Somando todas as dívidas. Seja realista: melhor um valor pequeno que você cumpre.', v => { S.fin.monthly = v; commit(); }, S.fin.monthly || ''),
+  'read-new': () => openModal(`<div class="stack"><h2>Começar um livro</h2>
+    <input id="rd-t" placeholder="Nome do livro" maxlength="60">
+    <input id="rd-p" type="text" inputmode="numeric" autocomplete="off" placeholder="Quantas páginas tem?">
+    <button class="btn primary block" data-a="read-save">Começar</button><button class="btn block" data-a="close">Cancelar</button></div>`),
+  'read-save': () => {
+    const t = $('#rd-t').value.trim(), p = Math.round(num($('#rd-p').value));
+    if (!t || !(p > 0)) return toast('Preencha nome e páginas');
+    S.reading = { t, pages: p, cur: 0, start: today() }; closeModal(); commit();
+  },
+  'read-page': () => askNumber('Em que página você está?', `De ${S.reading.pages}. Última: ${S.reading.cur}.`, v => {
+    const r = S.reading, p = Math.min(r.pages, Math.round(v)), delta = p - r.cur;
+    if (delta > 0) { S.readLog.push({ date: today(), p: delta }); gain(Math.min(30, delta)); }
+    r.cur = p;
+    if (p >= r.pages) { S.booksDone.push({ t: r.t, end: today() }); S.reading = null; gain(50); commit(); readCheck(); return celebrate('Livro terminado! 📕', `Você leu “${r.t}” até o fim. +50 XP`); }
+    commit(); readCheck(); if (delta > 0) toast(`📖 +${delta} páginas`);
+  }),
+  'read-drop': () => { if (confirm('Parar este livro e começar outro?')) { S.reading = null; commit(); } },
+  'plan-where': el => { UI.planWhere = el.dataset.v; render(); },
+  'plan-go': el => {
+    if (S.activeWorkout && S.activeWorkout.items.length && !confirm('Substituir o treino em andamento?')) return;
+    const p = WORKOUT_PLANS.find(x => x.id === el.dataset.id), short = !!el.dataset.short;
+    const ex = short ? p.ex.slice(0, 4) : p.ex;
+    S.activeWorkout = { start: Date.now(), plan: p.id, items: ex.map(([n, s, r]) => ({ n: typeof r === 'number' ? n : `${n} (${r})`, sets: Array.from({ length: short ? Math.min(2, s) : s }, () => ({ r: typeof r === 'number' ? r : '', kg: '' })) })) };
+    commit(); scrollTo(0, 0);
+  },
   'install-x': () => { S.installDismissed = true; commit(); },
   'next-card': () => { closeModal(); dailyCard(); },
   'ask-ok': () => { const v = num($('#ask-v').value); if (!(v > 0)) return toast('Digite um valor'); const cb = UI.askCb; closeModal(); cb(v); },
@@ -1090,7 +1302,7 @@ const actions = {
   'ob-pick': el => { UI.ob.a[el.dataset.k] = el.dataset.v; render(); },
   'ob-hard': el => { UI.ob.a.hard = el.dataset.v === '1'; render(); },
 
-  'toggle': el => { const id = el.dataset.id; setQuest(id, !dayRec(today()).done[id]); },
+  'toggle': el => { const id = el.dataset.id, on = !dayRec(today()).done[id]; setQuest(id, on); if (on) toast('✓ Missão concluída', () => setQuest(id, false)); },
   'cnt': el => {
     const q = questsFor(today()).find(x => x.id === el.dataset.id);
     const v = dayRec(today()).done[q.id] || 0;
@@ -1210,7 +1422,7 @@ const actions = {
   'wk-cancel': () => { if (confirm('Descartar este treino?')) { S.activeWorkout = null; commit(); } },
   'wk-finish': () => {
     const w = S.activeWorkout, min = Math.max(1, Math.round((Date.now() - w.start) / 60000));
-    S.workouts.push({ id: uid(), date: today(), start: w.start, min, items: w.items });
+    S.workouts.push({ id: uid(), date: today(), start: w.start, min, items: w.items, plan: w.plan });
     S.activeWorkout = null; gain(Math.min(40, min));
     const before = S.stats.questsDone;
     autoComplete('treino', sum(S.workouts.filter(x => x.date === today()), 'min'));
@@ -1293,11 +1505,7 @@ const actions = {
   'prog-restart': () => { if (confirm('Recomeçar o programa do dia 1? Seu XP, moedas e conquistas continuam.')) { S.streak = 0; newRound(0); } },
   'prog-extend': () => newRound(9),
   'prog-new': () => newRound(0),
-  'backup': () => {
-    const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `ascenda-backup-${today()}.json`;
-    document.body.appendChild(a); a.click(); a.remove();
-  },
+  'backup': doBackup,
   'wipe': () => { if (confirm('Apagar TODOS os dados? Isso não pode ser desfeito.') && confirm('Tem certeza mesmo?')) { localStorage.removeItem(KEY); location.reload(); } },
 };
 
@@ -1320,10 +1528,10 @@ const changes = {
 const inputs = {
   'nq-title': nqPreview,
   'j-text': el => { UI.jDraft = el.value; },
+  'f-topic': el => { S.focusTopic = el.value.trim(); save(); },
   'ex-search': el => { UI.exQ = el.value; const html = exercisePicker(el.value, UI.exEq || 'todos'); const tmp = document.createElement('div'); tmp.innerHTML = html; $('#ex-list').innerHTML = tmp.querySelector('#ex-list').innerHTML; },
   'food-search': el => { const tmp = document.createElement('div'); tmp.innerHTML = foodPicker(el.value); $('#food-list').innerHTML = tmp.querySelector('#food-list').innerHTML; },
 };
-
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]');
   if (!el || el.disabled) return;
@@ -1396,6 +1604,7 @@ function weeklyReview() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { onResume(); focoTick(); medTick(); } });
 setInterval(() => { focoTick(); medTick(); if (S.profile && lastDay !== today()) onResume(); }, 500);
 
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch { } // pede ao navegador para não apagar os dados
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 
 render();
