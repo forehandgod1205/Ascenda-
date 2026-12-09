@@ -20,6 +20,9 @@ const timeMinus = (hhmm, h) => { const [a, b] = hhmm.split(':').map(Number); con
 const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const diffFromMin = m => m <= 10 ? 1 : m <= 30 ? 2 : 3;
+// Lê valores digitados no padrão brasileiro ("1.500,50") ou com ponto ("23.5").
+const num = s => { s = String(s ?? '').trim().replace(/[^\d.,-]/g, ''); if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); return parseFloat(s); };
+const fmtLong = s => parseD(s).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 
 /* Calcula a dificuldade de uma missão criada pelo usuário: pelo tempo escrito no título
    (ex.: "estudar 40 min", "1h de violão") ou pelo tempo escolhido, e sobe um nível
@@ -49,6 +52,7 @@ function blank() {
     rewards: [{ id: uid(), name: 'Assistir um episódio', price: 80 }, { id: uid(), name: 'Sobremesa favorita', price: 150 }],
     theme: 'esmeralda', ownedThemes: ['esmeralda'], frame: null, ownedFrames: [],
     achievements: [], stats: { questsDone: 0, penalties: 0 }, reminders: null,
+    lastReview: null, installDismissed: false,
   };
 }
 let S;
@@ -73,13 +77,23 @@ const dayNum = d => diffDays(S.program.start, d) + 1;
 const threshold = () => S.profile.hardMode ? 1 : 0.7;
 const diffOf = x => x <= 3 ? 1 : x <= 7 ? 2 : 3;
 
+// Em que parte do dia cada missão costuma ser feita (o resto fica em "durante o dia").
+const SLOTS = [['manha', '☀️ Manhã'], ['dia', '🌤️ Durante o dia'], ['noite', '🌙 Noite']];
+const SLOT_IX = { manha: 0, dia: 1, noite: 2 };
+const SLOT_OF = {
+  'sono-acordar': 'manha', 'tela-manha': 'manha', 'banho': 'manha', 'mente-meditar': 'manha', 'p-casa-cama': 'manha',
+  'sono-deitar': 'noite', 'sono-telas': 'noite', 'mente-diario': 'noite', 'mente-ler': 'noite', 'p-leitura-noite': 'noite',
+  'p-casa-louca': 'noite', 'p-estudo-plano': 'noite', 'p-estudo-resumo': 'noite', 'p-coracao-sentir': 'noite',
+  'p-leitura-anotar': 'noite', 'f-anotar': 'noite', 'f-revisar': 'noite',
+};
+
 function questsFor(d, includeHidden = false) {
   const p = S.profile, b = p.baseline, n = Math.max(1, dayNum(d));
   const wk = Math.min(10, Math.ceil(n / 7) + (S.program.weekOffset || 0));
   const w = area => (S.ease[area] && d <= S.ease[area]) ? Math.max(1, wk - 2) : wk;
   const has = a => p.areas.includes(a);
   const list = [];
-  const add = q => { q.diff = q.diff || diffOf(w(q.area)); q.xp = 10 * q.diff; list.push(q); };
+  const add = q => { q.diff = q.diff || diffOf(w(q.area)); q.xp = 10 * q.diff; q.slot = SLOT_OF[q.id] || 'dia'; list.push(q); };
 
   if (has('sono')) {
     add({ id: 'sono-acordar', area: 'sono', title: `Acordar às ${p.wake}` });
@@ -126,14 +140,14 @@ function questsFor(d, includeHidden = false) {
   }
   for (const c of S.custom) {
     if (c.from && d < c.from) continue;
-    const e = estimateQuest(c.title, c.min || 15), q = { id: c.id, area: c.area || 'custom', title: c.title, diff: c.diff, xp: 10 * c.diff, custom: true, min: e.m };
+    const e = estimateQuest(c.title, c.min || 15), q = { id: c.id, area: c.area || 'custom', title: c.title, diff: c.diff, xp: 10 * c.diff, custom: true, min: e.m, slot: c.slot || 'dia' };
     // Se o nome tem um tempo ("Violão 40 min"), a missão pode encolher trocando o número.
     if (e.fromTitle && e.m >= 15) q.scal = { floor: Math.max(10, roundMin(e.m / 3)), tpl: m => c.title.replace(TIME_RE, `${m} min`) };
     list.push(q);
   }
   fitToDay(list, d);
   const order = id => { const i = S.order.indexOf(id); return i < 0 ? 1e6 : i; };
-  list.sort((a, b2) => order(a.id) - order(b2.id));
+  list.sort((a, b2) => SLOT_IX[a.slot] - SLOT_IX[b2.slot] || order(a.id) - order(b2.id));
   return includeHidden ? list : list.filter(q => !S.hidden.includes(q.id) && !q.dropped);
 }
 
@@ -171,10 +185,15 @@ const dayMinutes = d => questsFor(d).reduce((t, q) => t + (q.min || 0), 0);
 const dayRec = d => S.days[d] || { done: {} };
 const ensureDay = d => (S.days[d] = S.days[d] || { done: {}, xp: 0 });
 const isDone = (q, rec) => q.type === 'count' ? (rec.done[q.id] || 0) >= q.target : !!rec.done[q.id];
-function ratio(d) {
-  const qs = questsFor(d), rec = dayRec(d);
-  return qs.length ? qs.filter(q => isDone(q, rec)).length / qs.length : 0;
+// Dias encerrados guardam uma "foto" (quantas missões havia e quantas foram feitas), para que adicionar
+// ou remover missões depois não reescreva o histórico nem a sequência.
+function dayStats(d) {
+  const rec = dayRec(d);
+  if (rec.snap && d < today()) return rec.snap;
+  const qs = questsFor(d);
+  return { n: qs.length, done: qs.filter(q => isDone(q, rec)).length };
 }
+function ratio(d) { const s = dayStats(d); return s.n ? s.done / s.n : 0; }
 const currentStreak = () => S.program ? S.streak + (ratio(today()) >= threshold() ? 1 : 0) : 0;
 
 function gain(xp, d = today()) {
@@ -193,7 +212,7 @@ function setQuest(id, value) {
   const was = isDone(q, rec);
   rec.done[id] = value;
   const now = isDone(q, rec);
-  if (now && !was) { gain(q.xp); S.stats.questsDone++; vibrate(); }
+  if (now && !was) { gain(q.xp); S.stats.questsDone++; vibrate(); UI.justDone = id; floatXP(`+${q.xp} XP`); }
   if (!now && was) { gain(-q.xp); S.stats.questsDone = Math.max(0, S.stats.questsDone - 1); }
   if (ratio(d) === 1 && !rec.bonus) {
     rec.bonus = true; S.coins += 25;
@@ -211,12 +230,15 @@ function rollover() {
   const t = today(), start = S.program.start;
   let d = S.lastProcessed && S.lastProcessed >= addDays(start, -1) ? S.lastProcessed : addDays(start, -1);
   const log = { ok: 0, frozen: 0, missed: 0 };
+  // Tira a foto dos dias passados que ainda não têm uma.
+  for (let x = start; x < t; x = addDays(x, 1)) { const r = ensureDay(x); if (!r.snap) r.snap = dayStats(x); }
   while (d < addDays(t, -1)) {
     d = addDays(d, 1);
     if (ratio(d) >= threshold()) { S.streak++; log.ok++; continue; }
     const rec = ensureDay(d);
     if (S.freezes > 0) { S.freezes--; rec.frozen = true; log.frozen++; continue; }
     S.bestStreak = Math.max(S.bestStreak, S.streak);
+    log.lostStreak = Math.max(log.lostStreak || 0, S.streak);
     S.streak = 0; log.missed++;
     if (S.profile.hardMode) {
       S.xp = Math.max(0, S.xp - 50); S.coins = Math.max(0, S.coins - 25);
@@ -246,6 +268,12 @@ function toast(msg) {
   document.body.appendChild(el);
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.remove(), 2600);
 }
+function floatXP(txt) {
+  const p = UI.tap || { x: innerWidth / 2, y: innerHeight / 2 }; UI.tap = null;
+  const el = document.createElement('div'); el.className = 'float-xp'; el.textContent = txt;
+  el.style.left = p.x + 'px'; el.style.top = p.y + 'px';
+  document.body.appendChild(el); setTimeout(() => el.remove(), 1000);
+}
 function vibrate(ms = 15) { try { navigator.vibrate && navigator.vibrate(ms); } catch { } }
 function beep() {
   try {
@@ -265,8 +293,16 @@ function celebrate(title, text) {
 }
 
 /* ---------- Modal ---------- */
-function openModal(html) { $('#modal').innerHTML = `<div class="modal-bg" data-a="bg"><div class="modal">${html}</div></div>`; }
+function openModal(html) { $('#modal').innerHTML = `<div class="modal-bg" data-a="bg"><div class="modal" role="dialog" aria-modal="true"><div class="grabber"></div>${html}</div></div>`; }
 function closeModal() { $('#modal').innerHTML = ''; }
+// Caixa para digitar um valor (substitui o prompt() do navegador, que fica feio no iPhone e não aceita vírgula bem).
+function askNumber(title, hint, cb, val = '') {
+  UI.askCb = cb;
+  openModal(`<div class="stack"><h2>${esc(title)}</h2>${hint ? `<p class="muted small">${esc(hint)}</p>` : ''}
+    <input id="ask-v" type="text" inputmode="decimal" placeholder="0" value="${esc(val)}" autocomplete="off">
+    <button class="btn primary block" data-a="ask-ok">Confirmar</button><button class="btn block" data-a="close">Cancelar</button></div>`);
+  setTimeout(() => { const i = $('#ask-v'); if (i) i.focus(); }, 60);
+}
 
 /* ---------- Render principal ---------- */
 function render() {
@@ -277,6 +313,7 @@ function render() {
   const views = { hoje: viewHoje, ferramentas: viewTools, progresso: viewProgresso, loja: viewLoja, perfil: viewPerfil };
   const subs = { foco: viewFoco, meditacao: viewMeditacao, diario: viewDiario, treino: viewTreino, calorias: viewCalorias, livros: viewLivros, tela: viewTela, lembretes: viewLembretes, travado: viewTravado, cartas: viewCartas, config: viewConfig, missoes: viewMissoes, rotina: viewRotina, financas: viewFinancas };
   app.innerHTML = UI.sub ? subs[UI.sub]() : views[UI.tab]();
+  UI.justDone = null; // a animação de "concluída" roda só uma vez
   const tabs = [['hoje', '🏠', 'Hoje'], ['ferramentas', '🧰', 'Ferramentas'], ['progresso', '📈', 'Progresso'], ['loja', '🛒', 'Loja'], ['perfil', '👤', 'Perfil']];
   $('#nav').innerHTML = `<nav class="nav"><div class="nav-inner">${tabs.map(([id, ic, label]) =>
     `<button class="${UI.tab === id && !UI.sub ? 'on' : ''}" data-a="tab" data-tab="${id}"><span class="ni">${ic}</span>${label}</button>`).join('')}</div></nav>`;
@@ -304,7 +341,7 @@ function viewOnboarding() {
   const nav = (ok = true, label = 'Continuar') => `<div class="row" style="margin-top:28px">${i > 0 ? '<button class="btn" data-a="ob-back">Voltar</button>' : ''}<button class="btn primary grow" data-a="ob-next" ${ok ? '' : 'disabled'}>${label}</button></div>`;
   if (s === 'welcome') return `<div class="stack-lg" style="padding-top:12vh">
     <div style="font-size:72px">⛰️</div><h1>Ascenda</h1>
-    <p class="muted" style="font-size:18px">Reinicie sua vida em 66 dias. Missões diárias, XP, níveis e sequências para transformar sono, água, exercício, mente, tempo de tela e banho frio em hábitos.</p>
+    <p class="muted" style="font-size:18px">Reinicie sua vida em 66 dias. Missões diárias que cabem no seu tempo, com XP, níveis e sequências para transformar sono, corpo, mente, estudo, leitura e dinheiro em hábitos.</p>
     <p class="muted small">Seus dados ficam só neste aparelho. Sem conta, sem mensalidade.</p>
     <button class="btn primary block" data-a="ob-next">Começar</button></div>`;
   if (s === 'name') return `${bar}<div class="stack-lg"><h1>Como podemos te chamar?</h1>
@@ -349,20 +386,38 @@ function finishOnboarding() {
     answers: Object.fromEntries(Object.keys(OB_Q).map(k => [k, a[k]])),
   };
   S.program = { start: t, length: 66, round: 1, weekOffset: 0 };
-  S.lastProcessed = addDays(t, -1);
+  S.lastProcessed = addDays(t, -1); S.lastReview = weekStart(t);
   UI.tab = 'hoje'; UI.viewDate = t;
   commit(); dailyCard();
 }
 
 /* ---------- Hoje ---------- */
 function questHTML(q, rec, editable) {
-  const done = isDone(q, rec), a = AREAS[q.area] || AREAS.custom;
-  const right = q.type === 'count'
-    ? `<div class="counter">${editable ? `<button class="icon-btn" data-a="cnt" data-id="${q.id}" data-d="-1">−</button>` : ''}<b>${rec.done[q.id] || 0}/${q.target}</b>${editable ? `<button class="icon-btn" data-a="cnt" data-id="${q.id}" data-d="1">+</button>` : ''}</div>`
-    : `<button class="check" ${editable ? `data-a="toggle" data-id="${q.id}"` : 'disabled'} aria-label="Concluir">${done ? '✓' : ''}</button>`;
-  return `<div class="quest d${q.diff} ${done ? 'done' : ''}"><div class="q-icon">${a.icon}</div>
-    <div class="grow" ${q.link ? `data-a="open" data-sub="${q.link}"` : ''}><div class="q-title">${esc(q.title)}</div>
-    <div class="q-meta">${DIFF[q.diff]} · +${q.xp} XP${q.meta ? ' · ' + q.meta : ''}${q.link ? ' · abrir ›' : ''}</div></div>${right}</div>`;
+  const done = isDone(q, rec), a = AREAS[q.area] || AREAS.custom, cnt = q.type === 'count', v = rec.done[q.id] || 0;
+  // A linha inteira é tocável: marca a missão (ou soma no contador). O botão ↗ abre a ferramenta ligada a ela.
+  const tap = editable ? (cnt ? `data-a="cnt" data-id="${q.id}" data-d="1"` : `data-a="toggle" data-id="${q.id}"`) : '';
+  const right = cnt
+    ? `<div class="counter">${editable ? `<button class="icon-btn sm" data-a="cnt" data-id="${q.id}" data-d="-1" aria-label="Menos">−</button>` : ''}<b>${v}/${q.target}</b>${editable ? `<button class="icon-btn sm" data-a="cnt" data-id="${q.id}" data-d="1" aria-label="Mais">+</button>` : ''}</div>`
+    : `<span class="check" aria-hidden="true">${done ? '✓' : ''}</span>`;
+  const meta = [DIFF[q.diff], `+${q.xp} XP`, q.min ? `${q.min} min` : '', q.meta || ''].filter(Boolean).join(' · ');
+  return `<div class="quest d${q.diff} ${done ? 'done' : ''} ${UI.justDone === q.id ? 'just' : ''} ${editable ? 'tappable' : ''}" ${tap} ${editable ? 'role="button"' : ''}>
+    <div class="q-icon">${a.icon}</div>
+    <div class="grow"><div class="q-title">${esc(q.title)}</div><div class="q-meta">${meta}</div>${cnt ? `<div class="mini"><span style="width:${Math.min(100, v / q.target * 100)}%"></span></div>` : ''}</div>
+    ${q.link ? `<button class="link-btn" data-a="open" data-sub="${q.link}" ${q.min ? `data-min="${q.min}"` : ''} aria-label="Abrir ferramenta">↗</button>` : ''}${right}</div>`;
+}
+const ring = (pct, size = 96, sw = 9) => {
+  const r = size / 2 - sw, c = 2 * Math.PI * r, h = size / 2;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${h}" cy="${h}" r="${r}" stroke="var(--surface-2)" stroke-width="${sw}" fill="none"/>
+    <circle cx="${h}" cy="${h}" r="${r}" stroke="var(--accent)" stroke-width="${sw}" fill="none" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct / 100)}" transform="rotate(-90 ${h} ${h})" style="transition:stroke-dashoffset .5s"/></svg>`;
+};
+function weekStrip(d) {
+  const a = weekStart(d), t = today(), P = S.program, end = addDays(P.start, P.length - 1);
+  const prevOk = a > P.start, nextOk = addDays(a, 7) <= end;
+  return `<div class="week-nav"><button class="icon-btn sm" data-a="day" data-d="-7" ${prevOk ? '' : 'disabled'} aria-label="Semana anterior">‹</button><div class="week">${Array.from({ length: 7 }, (_, i) => {
+    const x = addDays(a, i), out = x < P.start || x > end, rec = dayRec(x), r = !out && x <= t ? ratio(x) : 0;
+    const st = out || x > t ? '' : x === t ? 'now' : rec.frozen ? 'fz' : r >= threshold() ? 'ok' : 'miss';
+    return `<button class="wd ${x === d ? 'sel' : ''} ${st} ${out ? 'out' : ''}" ${out ? 'disabled' : `data-a="goto" data-d="${x}"`}><span>${WEEKDAYS[parseD(x).getDay()]}</span><b>${parseD(x).getDate()}</b><i><em style="width:${Math.round(r * 100)}%"></em></i></button>`;
+  }).join('')}</div><button class="icon-btn sm" data-a="day" data-d="7" ${nextOk ? '' : 'disabled'} aria-label="Próxima semana">›</button></div>`;
 }
 function viewHoje() {
   const t = today(), d = UI.viewDate, n = dayNum(d), P = S.program;
@@ -370,36 +425,51 @@ function viewHoje() {
   const pct = qs.length ? Math.round(done / qs.length * 100) : 0;
   const li = levelInfo(S.xp), rank = rankFor(li.level), isToday = d === t;
   const hour = new Date().getHours();
-  const hi = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
-  const dayLabel = isToday ? 'Hoje' : d < t ? fmtDate(d) : `Prévia · ${fmtDate(d)}`;
+  const hi = hour < 5 ? 'Boa madrugada' : hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
+  const need = Math.ceil(threshold() * qs.length), left = Math.max(0, need - done);
+  const status = isToday
+    ? (qs.length && done === qs.length ? 'Dia perfeito! 🏆' : left ? `Faltam ${left} para manter a sequência` : 'Sequência garantida hoje ✅')
+    : d < t ? (rec.frozen ? '❄️ Salvo por congelamento' : rec.penalty ? '💀 Dia perdido' : ratio(d) >= threshold() ? '✅ Sequência mantida' : 'Dia encerrado')
+    : 'Prévia das missões';
+  const dayLabel = isToday ? 'Hoje' : fmtDate(d);
+  const mins = isToday ? dayMinutes(d) : 0, budget = timeBudget(d);
+  const banners = !isToday ? '' : [
+    !isStandalone() && !S.installDismissed ? `<div class="card tight row banner"><span style="font-size:22px">📲</span><p class="small grow">Instale no iPhone: no Safari, toque em <b>Compartilhar</b> › <b>Adicionar à Tela de Início</b>.</p><button class="icon-btn sm" data-a="install-x" aria-label="Fechar">✕</button></div>` : '',
+    S.profile.workHours === undefined ? `<div class="card stack banner"><h3>⏰ Quantas horas você trabalha por dia?</h3><p class="small muted">Para as missões caberem no seu tempo livre.</p><div class="row wrap">${WORK_OPTS.map(([h]) => `<button class="chip" data-a="set-work" data-v="${h}">${h ? h + (h === 10 ? 'h+' : 'h') : 'Não trabalho'}</button>`).join('')}</div></div>` : '',
+    !S.routineSeen && !S.extra.length ? `<div class="card stack banner"><div class="row between"><h3>🌱 Monte sua rotina</h3><button class="icon-btn sm" data-a="routine-dismiss" aria-label="Fechar">✕</button></div><p class="small muted">Estudar, aprender algo novo, voltar a ler, malhar, cuidar da casa e da cabeça. Missões prontas, com dificuldade e XP definidos.</p><button class="btn primary block" data-a="open" data-sub="rotina">Ver missões prontas</button></div>` : '',
+    hour >= 18 && left > 0 && S.streak >= 2 ? `<div class="card tight row banner risk"><span style="font-size:22px">🔥</span><p class="small grow">Sua sequência de <b>${S.streak} dias</b> está em jogo: faltam <b>${left}</b> ${left === 1 ? 'missão' : 'missões'}.${rec.light ? '' : ' Sem tempo? Use o Dia corrido.'}</p></div>` : '',
+  ].join('');
+  const groups = SLOTS.map(([k, label]) => {
+    const g = qs.filter(q => q.slot === k); if (!g.length) return '';
+    const gd = g.filter(q => isDone(q, rec)).length;
+    return `<div class="slot-h"><h3>${label}</h3><span class="muted small">${gd === g.length ? '✓ ' : ''}${gd}/${g.length}</span></div>${g.map(q => questHTML(q, rec, isToday)).join('')}`;
+  }).join('');
   return `
-  <div class="topbar"><div><p class="muted small">${hi},</p><h2>${esc(S.profile.name)}</h2></div>
-    <div class="pills"><span class="pill">🔥 ${currentStreak()}</span><span class="pill">🪙 ${S.coins}</span><span class="pill">❄️ ${S.freezes}</span></div></div>
-  ${!isStandalone() ? `<div class="card tight row" style="margin-bottom:12px"><span style="font-size:22px">📲</span><p class="small grow">Instale no iPhone: toque em <b>Compartilhar</b> no Safari e depois em <b>Adicionar à Tela de Início</b>.</p></div>` : ''}
-  ${!S.routineSeen && !S.extra.length ? `<div class="card stack" style="margin-bottom:12px"><div class="row between"><h3>🌱 Monte sua rotina</h3><button class="btn sm" data-a="routine-dismiss">✕</button></div><p class="small muted">Estudar, aprender algo novo, voltar a ler, malhar, cuidar da casa e da cabeça. Missões prontas, com dificuldade e XP definidos.</p><button class="btn primary block" data-a="open" data-sub="rotina">Ver missões prontas</button></div>` : ''}
-  <div class="card hero stack">
-    <div class="row between"><div><p class="muted small">Programa ${P.round > 1 ? `· rodada ${P.round}` : ''}</p><h1>Dia ${clamp(n, 1, P.length)} <span class="muted" style="font-size:18px">de ${P.length}</span></h1></div>
-      <div class="center"><div style="font-size:26px;font-weight:800">${li.level}</div><div class="muted small">nível · ${rank.name}</div></div></div>
-    <div class="progress"><span style="width:${clamp(n / P.length * 100, 0, 100)}%"></span></div>
-    <div class="row between small muted"><span>XP ${li.cur}/${li.need}</span><span>${S.profile.hardMode ? '💀 Modo Difícil' : 'Modo Normal'}</span></div>
-    <div class="progress gold"><span style="width:${li.cur / li.need * 100}%"></span></div>
+  <div class="topbar"><div><p class="muted small">${hi}, ${esc(S.profile.name)}</p><h2>${fmtLong(t).replace(/^./, c => c.toUpperCase())}</h2></div>
+    <div class="pills"><button class="pill" data-a="tab" data-tab="progresso" aria-label="Sequência">🔥 ${currentStreak()}</button><button class="pill" data-a="tab" data-tab="loja" aria-label="Moedas">🪙 ${S.coins}</button></div></div>
+  ${banners}
+  <div class="card hero">
+    <div class="row" style="gap:16px;align-items:center">
+      <div class="ring-wrap">${ring(pct)}<div class="ring-t"><b>${pct}%</b><span>${done}/${qs.length}</span></div></div>
+      <div class="grow">
+        <p class="muted small">${dayLabel} · dia ${clamp(n, 1, P.length)} de ${P.length}${P.round > 1 ? ` · rodada ${P.round}` : ''}</p>
+        <h3 style="margin:4px 0 10px">${status}</h3>
+        <div class="row between small muted"><span>Nível ${li.level} · ${rank.name}</span><span>${li.cur}/${li.need} XP</span></div>
+        <div class="progress gold thin" style="margin-top:6px"><span style="width:${li.cur / li.need * 100}%"></span></div>
+      </div>
+    </div>
+    <div class="row between small muted" style="margin-top:14px"><span>Programa de ${P.length} dias</span><span>❄️ ${S.freezes} · ${S.profile.hardMode ? '💀 Difícil' : `meta ${Math.round(threshold() * 100)}%`}</span></div>
+    <div class="progress thin" style="margin-top:6px"><span style="width:${clamp(n / P.length * 100, 0, 100)}%"></span></div>
   </div>
-  <div class="day-nav">
-    <button class="icon-btn" data-a="day" data-d="-1" ${n <= 1 ? 'disabled style="opacity:.3"' : ''}>‹</button>
-    <div class="center"><h3>${dayLabel}</h3><p class="muted small">${done}/${qs.length} missões · ${pct}%</p></div>
-    <button class="icon-btn" data-a="day" data-d="1" ${n >= P.length ? 'disabled style="opacity:.3"' : ''}>›</button>
-  </div>
-  <div class="progress" style="margin-bottom:6px"><span style="width:${pct}%"></span></div>
-  ${isToday && S.profile.workHours === undefined ? `<div class="card stack" style="margin-bottom:12px"><h3>⏰ Quantas horas você trabalha por dia?</h3><p class="small muted">Para as missões caberem no seu tempo livre.</p><div class="row wrap">${WORK_OPTS.map(([h, l]) => `<button class="chip" data-a="set-work" data-v="${h}">${h ? h + (h === 10 ? 'h+' : 'h') : 'Não trabalho'}</button>`).join('')}</div></div>` : ''}
-  ${isToday ? `<div class="card tight row" style="margin-bottom:12px"><span>⏱️</span><p class="small grow">~${dayMinutes(d)} min de missões hoje · ideal até ~${timeBudget(d)} min${isWorkday(d) ? ' em dia de trabalho' : ' na folga'}${dayMinutes(d) > timeBudget(d) * 1.25 ? '. Está pesado: use o Dia corrido ou oculte algo.' : ''}</p><button class="btn sm ${rec.light ? 'primary' : ''}" data-a="light">${rec.light ? '😮‍💨 Dia corrido' : 'Dia corrido?'}</button></div>` : ''}
-  ${isToday && rec.light ? '<p class="muted small" style="margin:-4px 0 12px">Modo dia corrido: tudo na versão mínima, e as missões longas saem de hoje. Fazer o mínimo também conta. 💪</p>' : ''}
-  <p class="muted small" style="margin-bottom:14px">${isToday ? `Complete ${Math.round(threshold() * 100)}% para manter a sequência.` : d < t ? (rec.frozen ? '❄️ Dia salvo por congelamento.' : rec.penalty ? '💀 Dia perdido (penalidade aplicada).' : 'Dia encerrado (somente leitura).') : 'Missões previstas para este dia.'}</p>
-  ${qs.map(q => questHTML(q, rec, isToday)).join('') || '<div class="card muted">Nenhuma missão. Adicione uma abaixo.</div>'}
-  ${isToday ? `<div class="row" style="margin-top:14px"><button class="btn grow" data-a="new-quest">＋ Missão</button><button class="btn grow" data-a="open" data-sub="travado">🤔 Travado?</button></div>` : `<button class="btn block" style="margin-top:14px" data-a="day-today">Voltar para hoje</button>`}
+  ${weekStrip(d)}
+  ${isToday ? `<div class="timebar"><span class="small grow">⏱️ ~${mins} min de missões · ideal até ~${budget} min${isWorkday(d) ? ' (dia de trabalho)' : ' (folga)'}${mins > budget * 1.25 && !rec.light ? ' · <b style="color:var(--gold)">pesado</b>' : ''}</span><button class="btn sm ${rec.light ? 'primary' : ''}" data-a="light">${rec.light ? '😮‍💨 Dia corrido' : 'Dia corrido?'}</button></div>` : ''}
+  ${isToday && rec.light ? '<p class="muted small" style="margin:6px 2px 0">Tudo na versão mínima e as missões longas saem de hoje. Fazer o mínimo também conta. 💪</p>' : ''}
+  ${groups || '<div class="card muted" style="margin-top:14px">Nenhuma missão. Adicione uma abaixo.</div>'}
+  ${isToday ? `<div class="row" style="margin-top:16px"><button class="btn grow" data-a="new-quest">＋ Missão</button><button class="btn grow" data-a="open" data-sub="travado">🤔 Travado?</button></div>` : `<button class="btn block" style="margin-top:16px" data-a="day-today">Voltar para hoje</button>`}
   <div class="section-title"><h3>Atalhos</h3></div>
   <div class="grid-3">
     <button class="tool" data-a="open" data-sub="foco"><span class="emoji">⏱️</span><b class="small">Foco</b></button>
-    <button class="tool" data-a="open" data-sub="meditacao"><span class="emoji">🧘</span><b class="small">Meditar</b></button>
+    <button class="tool" data-a="open" data-sub="${S.fin ? 'financas' : 'meditacao'}"><span class="emoji">${S.fin ? '💰' : '🧘'}</span><b class="small">${S.fin ? 'Finanças' : 'Meditar'}</b></button>
     <button class="tool" data-a="open" data-sub="diario"><span class="emoji">📓</span><b class="small">Diário</b></button>
   </div>`;
 }
@@ -419,12 +489,14 @@ function nqPreview() {
 }
 function newQuestModal(edit) {
   const c = edit ? S.custom.find(x => x.id === edit) : { title: '', area: 'custom', min: 15 };
-  UI.nqMin = c.min || 15;
+  UI.nqMin = c.min || 15; UI.nqSlot = c.slot || 'dia';
   openModal(`<div class="stack"><h2>${edit ? 'Editar missão' : 'Nova missão'}</h2>
     <input id="nq-title" placeholder="Ex.: Violão 20 min, Arrumar a cama…" value="${esc(c.title)}" maxlength="60" data-c="nq-title">
     <select id="nq-area">${Object.entries(AREAS).map(([k, v]) => `<option value="${k}" ${c.area === k ? 'selected' : ''}>${v.icon} ${v.name}</option>`).join('')}</select>
     <p class="small muted">Quanto tempo leva, mais ou menos?</p>
     <div class="row">${[[5, '5 min'], [15, '15 min'], [30, '30 min'], [60, '1 h+']].map(([m, l]) => `<button class="chip grow ${UI.nqMin === m ? 'on' : ''}" data-a="nq-min" data-v="${m}" style="justify-content:center">${l}</button>`).join('')}</div>
+    <p class="small muted">Quando você costuma fazer?</p>
+    <div class="row">${SLOTS.map(([k, l]) => `<button class="chip grow ${UI.nqSlot === k ? 'on' : ''}" data-a="nq-slot" data-v="${k}" style="justify-content:center">${l.split(' ')[0]} ${k === 'manha' ? 'Manhã' : k === 'dia' ? 'Dia' : 'Noite'}</button>`).join('')}</div>
     <div class="card tight" id="nq-preview"></div>
     <button class="btn primary block" data-a="nq-save" data-id="${edit || ''}">Salvar</button>
     ${edit ? `<button class="btn danger block" data-a="nq-del" data-id="${edit}">Excluir missão</button>` : ''}
@@ -484,7 +556,7 @@ function viewFinancas() {
     <p class="muted small" style="margin-bottom:14px">Sem julgamento. As metas e desafios se ajustam a isso, e você pode mudar quando a situação melhorar.</p>
     ${Object.entries(FIN_MODES).map(([k, M]) => `<button class="option ${sel === k ? 'on' : ''}" data-a="fin-mode" data-v="${k}"><b>${M.icon} ${M.name}</b><br><span class="muted small">${M.desc}</span></button>`).join('')}
     <div class="card stack" style="margin-top:14px"><label class="small muted">Quanto entra por mês, mais ou menos? (opcional)</label>
-      <input id="fin-income" type="number" inputmode="decimal" placeholder="Ex.: 2500" value="${S.fin && S.fin.income ? S.fin.income : ''}">
+      <input id="fin-income" type="text" inputmode="decimal" autocomplete="off" placeholder="Ex.: 2500" value="${S.fin && S.fin.income ? S.fin.income : ''}">
       <p class="muted small">Serve só para calcular metas do seu tamanho. Fica salvo apenas no seu celular.</p></div>
     <button class="btn primary block" style="margin-top:14px" data-a="fin-start" ${sel ? '' : 'disabled'}>${S.fin ? 'Salvar' : 'Começar'}</button>
     ${S.fin ? '<button class="btn block" style="margin-top:10px" data-a="fin-cancel">Cancelar</button>' : ''}`;
@@ -620,6 +692,7 @@ function focoTick() {
     if (f.phase === 'Foco') {
       const min = Math.round(f.total / 60);
       S.focus.push({ date: today(), min }); gain(Math.round(min / 5) * 2);
+      autoComplete('foco', sum(S.focus.filter(x => x.date === today()), 'min'));
       const brk = f.preset >= 50 ? 10 : 5;
       T.foco = { total: brk * 60, left: brk * 60, running: false, phase: 'Pausa', preset: f.preset };
       toast(`Bloco concluído! +${min} min de foco`);
@@ -629,6 +702,11 @@ function focoTick() {
     }
     commit();
   }
+}
+
+// Conclui sozinhas as missões ligadas a uma ferramenta quando os minutos feitos nela hoje alcançam o tempo da missão.
+function autoComplete(link, minutesToday) {
+  for (const q of questsFor(today())) if (q.link === link && q.min && minutesToday >= (q.need || q.min)) completeQuest(q.id);
 }
 
 /* Meditação */
@@ -673,7 +751,7 @@ function viewDiario() {
   <div class="card stack">
     <p class="muted small">💡 ${esc(prompt)}</p>
     <div class="row">${['😞', '😕', '😐', '🙂', '😄'].map((e, i) => `<button class="chip grow ${UI.mood === i ? 'on' : ''}" data-a="mood" data-v="${i}" style="justify-content:center;font-size:20px">${e}</button>`).join('')}</div>
-    <textarea id="j-text" placeholder="Escreva aqui... (no teclado do iPhone, toque no 🎤 para ditar)">${esc(UI.jDraft || '')}</textarea>
+    <textarea id="j-text" data-c="j-text" placeholder="Escreva aqui... (no teclado do iPhone, toque no 🎤 para ditar)">${esc(UI.jDraft || '')}</textarea>
     <button class="btn primary block" data-a="j-save">Salvar entrada</button>
   </div>
   <div class="section-title"><h3>Entradas</h3><span class="muted small">${entries.length}</span></div>
@@ -990,7 +1068,18 @@ function newRound(offset) {
 /* ---------- Eventos ---------- */
 const actions = {
   'tab': el => { UI.tab = el.dataset.tab; UI.sub = null; UI.viewDate = today(); render(); scrollTo(0, 0); },
-  'open': el => { UI.sub = el.dataset.sub; if (UI.sub === 'travado') UI.stuck = { step: 0 }; closeModal(); render(); scrollTo(0, 0); },
+  'open': el => {
+    UI.sub = el.dataset.sub; if (UI.sub === 'travado') UI.stuck = { step: 0 };
+    // Aberto a partir de uma missão: o timer já vem com o tempo dela.
+    const m = +el.dataset.min;
+    if (m && UI.sub === 'foco' && !(T.foco && T.foco.running)) T.foco = { total: m * 60, left: m * 60, running: false, phase: 'Foco', preset: m };
+    if (m && UI.sub === 'meditacao' && !(T.med && T.med.running)) T.med = { preset: m, total: m * 60, left: m * 60, running: false };
+    closeModal(); render(); scrollTo(0, 0);
+  },
+  'goto': el => { UI.viewDate = el.dataset.d; render(); },
+  'install-x': () => { S.installDismissed = true; commit(); },
+  'next-card': () => { closeModal(); dailyCard(); },
+  'ask-ok': () => { const v = num($('#ask-v').value); if (!(v > 0)) return toast('Digite um valor'); const cb = UI.askCb; closeModal(); cb(v); },
   'back': () => { UI.sub = null; render(); scrollTo(0, 0); },
   'close': closeModal,
   'bg': (el, e) => { if (e.target === el) closeModal(); },
@@ -1007,11 +1096,15 @@ const actions = {
     const v = dayRec(today()).done[q.id] || 0;
     setQuest(q.id, clamp(v + (+el.dataset.d) * q.step, 0, q.target));
   },
-  'day': el => { UI.viewDate = addDays(UI.viewDate, +el.dataset.d); render(); },
+  'day': el => {
+    const P = S.program, d = addDays(UI.viewDate, +el.dataset.d), end = addDays(P.start, P.length - 1);
+    UI.viewDate = d < P.start ? P.start : d > end ? end : d; render();
+  },
   'day-today': () => { UI.viewDate = today(); render(); },
   'new-quest': addQuestChooser,
   'nq-new': () => newQuestModal(),
   'nq-edit': el => newQuestModal(el.dataset.id),
+  'nq-slot': el => { UI.nqSlot = el.dataset.v; el.parentElement.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); },
   'nq-min': el => { UI.nqMin = +el.dataset.v; el.parentElement.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); nqPreview(); },
   'lib-toggle': el => { const k = el.dataset.k; S.extra = S.extra.includes(k) ? S.extra.filter(x => x !== k) : [...S.extra, k]; S.routineSeen = true; commit(); },
   'lib-rec': () => { for (const L of LIBRARY) if (L.rec && !S.extra.includes(L.k)) S.extra.push(L.k); S.routineSeen = true; commit(); toast('🌱 Pacote recomeço adicionado às missões de hoje'); },
@@ -1025,7 +1118,7 @@ const actions = {
   'fin-mode': el => { UI.finMode = el.dataset.v; render(); },
   'fin-start': () => {
     const mode = UI.finMode || (S.fin && S.fin.mode); if (!mode) return;
-    const income = Math.max(0, +$('#fin-income').value || 0);
+    const income = Math.max(0, num($('#fin-income').value) || 0);
     S.fin = Object.assign({ debts: [], spends: [], saves: [], noSpend: [], steps: [] }, S.fin || {}, { mode, income });
     UI.finSetup = false; UI.finMode = null; commit(); scrollTo(0, 0);
     toast(mode === 'quebrado' ? '🧭 Modo recuperação ativado. Um passo de cada vez.' : '💰 Desafios financeiros ativados');
@@ -1033,18 +1126,16 @@ const actions = {
   'fin-edit': () => { UI.finSetup = true; UI.finMode = S.fin.mode; render(); scrollTo(0, 0); },
   'fin-cancel': () => { UI.finSetup = false; UI.finMode = null; render(); },
   'fin-upgrade': () => { UI.finSetup = true; UI.finMode = 'apertado'; render(); scrollTo(0, 0); },
-  'fin-save': () => {
-    const v = parseFloat(String(prompt('Quanto você guardou (R$)?') || '').replace(',', '.'));
-    if (!(v > 0)) return;
+  'fin-save': () => askNumber('Quanto você guardou?', 'Em reais. Vale mini-reserva, poupança ou valor separado para a dívida.', v => {
     S.fin.saves.push({ date: today(), v }); gain(10); finCheck(); commit(); toast(`🐷 ${brl(v)} guardados. +10 XP`);
-  },
+  }),
   'sp-add': () => openModal(`<div class="stack"><h2>Novo gasto</h2>
-    <input id="sp-v" type="number" inputmode="decimal" placeholder="Valor (R$)">
+    <input id="sp-v" type="text" inputmode="decimal" autocomplete="off" placeholder="Valor (R$)">
     <select id="sp-cat">${SPEND_CATS.map(c => `<option>${c}</option>`).join('')}</select>
     <input id="sp-note" placeholder="Observação (opcional)" maxlength="60">
     <button class="btn primary block" data-a="sp-save">Registrar</button><button class="btn block" data-a="close">Cancelar</button></div>`),
   'sp-save': () => {
-    const v = parseFloat(String($('#sp-v').value).replace(',', '.')); if (!(v > 0)) return toast('Digite o valor');
+    const v = num($('#sp-v').value); if (!(v > 0)) return toast('Digite o valor');
     S.fin.spends.push({ id: uid(), date: today(), v, cat: $('#sp-cat').value, note: $('#sp-note').value.trim() });
     S.fin.noSpend = S.fin.noSpend.filter(x => x !== today());
     closeModal(); completeQuest('f-anotar'); commit();
@@ -1055,30 +1146,30 @@ const actions = {
   'sp-del': el => { S.fin.spends = S.fin.spends.filter(x => x.id !== el.dataset.id); commit(); },
   'debt-add': () => openModal(`<div class="stack"><h2>Nova dívida</h2>
     <input id="db-n" placeholder="Para quem? Ex.: Cartão Nubank" maxlength="40">
-    <input id="db-t" type="number" inputmode="decimal" placeholder="Quanto falta pagar (R$)">
-    <input id="db-r" type="number" inputmode="decimal" placeholder="Juros ao mês em % (opcional)">
+    <input id="db-t" type="text" inputmode="decimal" autocomplete="off" placeholder="Quanto falta pagar (R$)">
+    <input id="db-r" type="text" inputmode="decimal" autocomplete="off" placeholder="Juros ao mês em % (opcional)">
     <button class="btn primary block" data-a="debt-save">Adicionar</button><button class="btn block" data-a="close">Cancelar</button></div>`),
   'debt-save': () => {
-    const name = $('#db-n').value.trim(), total = parseFloat(String($('#db-t').value).replace(',', '.'));
+    const name = $('#db-n').value.trim(), total = num($('#db-t').value);
     if (!name || !(total > 0)) return toast('Preencha nome e valor');
-    S.fin.debts.push({ id: uid(), name, total, paid: 0, rate: parseFloat(String($('#db-r').value).replace(',', '.')) || 0 });
+    S.fin.debts.push({ id: uid(), name, total, paid: 0, rate: num($('#db-r').value) || 0 });
     if (!S.fin.steps.includes(1)) S.fin.steps.push(1);
     closeModal(); commit();
   },
   'debt-pay': el => {
     const x = S.fin.debts.find(d => d.id === el.dataset.id);
-    const v = parseFloat(String(prompt(`Quanto você pagou de "${x.name}" (R$)?`) || '').replace(',', '.'));
-    if (!(v > 0)) return;
-    x.paid = Math.min(x.total, x.paid + v); gain(15);
-    commit();
-    if (debtLeft(x) === 0) celebrate('Dívida quitada! 🎉', `${x.name} está zerada. Uma a menos.`); else toast(`Pagamento registrado. +15 XP`);
+    askNumber(`Quanto você pagou de “${x.name}”?`, `Falta ${brl(debtLeft(x))}.`, v => {
+      x.paid = Math.min(x.total, x.paid + v); gain(15);
+      commit();
+      if (debtLeft(x) === 0) celebrate('Dívida quitada! 🎉', `${x.name} está zerada. Uma a menos.`); else toast(`Pagamento registrado. +15 XP`);
+    });
   },
   'debt-del': el => { if (confirm('Excluir esta dívida?')) { S.fin.debts = S.fin.debts.filter(d => d.id !== el.dataset.id); commit(); } },
   'fin-step': el => { const i = +el.dataset.i; S.fin.steps = S.fin.steps.includes(i) ? S.fin.steps.filter(x => x !== i) : [...S.fin.steps, i]; commit(); },
   'nq-save': el => {
     const title = $('#nq-title').value.trim(); if (!title) return toast('Dê um nome para a missão');
     const e = estimateQuest(title, UI.nqMin);
-    const data = { title, area: $('#nq-area').value, diff: e.d, min: UI.nqMin };
+    const data = { title, area: $('#nq-area').value, diff: e.d, min: UI.nqMin, slot: UI.nqSlot || 'dia' };
     if (el.dataset.id) Object.assign(S.custom.find(x => x.id === el.dataset.id), data);
     else S.custom.push({ id: 'c-' + uid(), from: today(), ...data });
     closeModal(); commit();
@@ -1121,15 +1212,15 @@ const actions = {
     const w = S.activeWorkout, min = Math.max(1, Math.round((Date.now() - w.start) / 60000));
     S.workouts.push({ id: uid(), date: today(), start: w.start, min, items: w.items });
     S.activeWorkout = null; gain(Math.min(40, min));
-    const q = questsFor(today()).find(x => x.id === 'ex-mover');
-    const todayMin = sum(S.workouts.filter(x => x.date === today()), 'min');
-    if (q && todayMin >= q.need) completeQuest('ex-mover'); else toast(`Treino salvo: ${min} min`);
+    const before = S.stats.questsDone;
+    autoComplete('treino', sum(S.workouts.filter(x => x.date === today()), 'min'));
+    if (S.stats.questsDone === before) toast(`Treino salvo: ${min} min`);
     commit();
   },
   'wk-del': el => { if (confirm('Apagar este treino?')) { S.workouts = S.workouts.filter(x => x.id !== el.dataset.id); commit(); } },
 
   'cal-day': el => { UI.calDate = addDays(UI.calDate || today(), +el.dataset.d); render(); },
-  'cal-goal': () => { const v = prompt('Meta diária de calorias (kcal):', S.kcalGoal); if (v && +v > 0) { S.kcalGoal = Math.round(+v); commit(); } },
+  'cal-goal': () => askNumber('Meta diária de calorias', 'Em kcal.', v => { S.kcalGoal = Math.round(v); commit(); }, S.kcalGoal),
   'food-pick': () => { UI.foodQ = 1; openModal(foodPicker()); },
   'food-q': el => { UI.foodQ = +el.dataset.v; el.parentElement.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); },
   'food-add': el => { const f = FOODS[+el.dataset.i]; S.meals.push({ id: uid(), date: UI.calDate || today(), ...f, q: UI.foodQ || 1 }); closeModal(); commit(); toast(`${f.n} adicionado`); },
@@ -1228,6 +1319,7 @@ const changes = {
 };
 const inputs = {
   'nq-title': nqPreview,
+  'j-text': el => { UI.jDraft = el.value; },
   'ex-search': el => { UI.exQ = el.value; const html = exercisePicker(el.value, UI.exEq || 'todos'); const tmp = document.createElement('div'); tmp.innerHTML = html; $('#ex-list').innerHTML = tmp.querySelector('#ex-list').innerHTML; },
   'food-search': el => { const tmp = document.createElement('div'); tmp.innerHTML = foodPicker(el.value); $('#food-list').innerHTML = tmp.querySelector('#food-list').innerHTML; },
 };
@@ -1235,6 +1327,7 @@ const inputs = {
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]');
   if (!el || el.disabled) return;
+  UI.tap = { x: e.clientX, y: e.clientY };
   const fn = actions[el.dataset.a];
   if (fn) fn(el, e);
 });
@@ -1248,15 +1341,57 @@ function onResume() {
   if (!S.profile) return;
   const log = rollover();
   if (lastDay !== today()) { lastDay = today(); UI.viewDate = today(); }
-  if (log.missed || log.frozen) {
-    const parts = [];
-    if (log.frozen) parts.push(`${log.frozen} dia(s) salvo(s) por congelamento ❄️`);
-    if (log.missed) parts.push(`sequência perdida em ${log.missed} dia(s)${S.profile.hardMode ? ' 💀 penalidade aplicada' : ''}`);
-    setTimeout(() => toast(parts.join(' · ')), 800);
-  }
+  if (log.missed) comebackModal(log);
+  else if (log.frozen) setTimeout(() => toast(`❄️ ${log.frozen} dia(s) salvo(s) por congelamento`), 800);
   commit();
   checkProgramEnd();
+  if (!$('#modal').innerHTML) weeklyReview();
   if (!$('#modal').innerHTML) dailyCard();
+}
+
+// Quando a sequência quebra: acolher e puxar de volta, em vez de punir.
+function comebackModal(log) {
+  const lost = log.lostStreak || 0;
+  openModal(`<div class="center stack-lg" style="padding:8px 0"><div style="font-size:60px">🌅</div><h1>Bora recomeçar</h1>
+    <p class="muted">${lost >= 2 ? `Sua sequência de ${lost} dias zerou.` : 'A sequência zerou.'} Isso faz parte de qualquer mudança de verdade. O que conta é voltar hoje, não ser perfeito.</p>
+    ${log.frozen ? `<p class="small muted">❄️ ${log.frozen} dia(s) foram salvos por congelamento antes disso.</p>` : ''}
+    ${S.profile.hardMode ? '<p class="small" style="color:var(--danger)">💀 Modo Difícil: −50 XP e −25 moedas por dia perdido.</p>' : ''}
+    <div class="card tight small" style="text-align:left">💡 Dia pesado? Toque em <b>Dia corrido</b> e faça só a versão mínima. Ainda conta.</div>
+    <button class="btn primary block" data-a="next-card">Voltar hoje</button></div>`);
+}
+
+// Resumo da semana anterior, mostrado uma vez por semana.
+function weeklyReview() {
+  const wk = weekStart(today());
+  if (!S.lastReview) { S.lastReview = wk; save(); return; }
+  if (S.lastReview >= wk) return;
+  S.lastReview = wk; save();
+  const a = addDays(wk, -7), days = Array.from({ length: 7 }, (_, i) => addDays(a, i)).filter(d => d >= S.program.start);
+  if (days.length < 3) return;
+  const kept = days.filter(d => ratio(d) >= threshold() || dayRec(d).frozen).length;
+  const avg = Math.round(days.reduce((t, d) => t + ratio(d), 0) / days.length * 100);
+  const xp = days.reduce((t, d) => t + (dayRec(d).xp || 0), 0), perfect = days.filter(d => dayRec(d).bonus).length;
+  const st = {};
+  for (const d of days) { const rec = dayRec(d); for (const q of questsFor(d)) { const s = st[q.area] = st[q.area] || { t: 0, o: 0 }; s.t++; if (isDone(q, rec)) s.o++; } }
+  const areas = Object.entries(st).filter(([, s]) => s.t >= 3).map(([k, s]) => ({ k, p: Math.round(s.o / s.t * 100) })).sort((x, y) => y.p - x.p);
+  const best = areas[0], worst = areas.length > 1 ? areas[areas.length - 1] : null;
+  const focusMin = sum(S.focus.filter(x => x.date >= a && x.date < wk), 'min');
+  const saved = S.fin ? sum(S.fin.saves.filter(x => x.date >= a && x.date < wk), 'v') : 0;
+  const msg = avg >= 85 ? 'Semana forte. Mantenha o ritmo: não precisa aumentar tudo de uma vez.'
+    : avg >= 60 ? 'Boa semana. Escolha uma área para caprichar nesta.'
+    : 'Semana difícil acontece. Nesta, foque no mínimo e use o Dia corrido sem culpa.';
+  const an = x => `${(AREAS[x.k] || AREAS.custom).icon} ${(AREAS[x.k] || AREAS.custom).name}`;
+  openModal(`<div class="stack-lg"><div class="center"><div style="font-size:52px">📅</div><h1>Sua semana</h1><p class="muted small">${fmtDate(days[0])} a ${fmtDate(days[days.length - 1])}</p></div>
+    <div class="grid-3"><div class="stat center"><b>${kept}/${days.length}</b><span class="muted small">dias na meta</span></div><div class="stat center"><b>${avg}%</b><span class="muted small">média</span></div><div class="stat center"><b>${xp}</b><span class="muted small">XP</span></div></div>
+    <div class="card stack">
+      ${best ? `<div class="row between small"><span>💪 Melhor área</span><b>${an(best)} · ${best.p}%</b></div>` : ''}
+      ${worst && worst.p < best.p ? `<div class="row between small"><span>🎯 Para caprichar</span><b>${an(worst)} · ${worst.p}%</b></div>` : ''}
+      ${perfect ? `<div class="row between small"><span>🏆 Dias perfeitos</span><b>${perfect}</b></div>` : ''}
+      ${focusMin ? `<div class="row between small"><span>⏱️ Foco</span><b>${focusMin} min</b></div>` : ''}
+      ${S.fin ? `<div class="row between small"><span>🐷 Guardado</span><b>${brl(saved)}</b></div>` : ''}
+    </div>
+    <p class="center">${msg}</p>
+    <button class="btn primary block" data-a="next-card">Começar a semana</button></div>`);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { onResume(); focoTick(); medTick(); } });
 setInterval(() => { focoTick(); medTick(); if (S.profile && lastDay !== today()) onResume(); }, 500);

@@ -32,7 +32,7 @@ const LIBRARY = [
   { k: 'estudo-resumo', area: 'estudo', t: 'Escrever 3 frases sobre o que aprendeu hoje', min: 5, link: 'diario' },
   { k: 'estudo-plano', area: 'estudo', t: 'Escolher a tarefa de estudo mais importante de amanhã', min: 5 },
 
-  { k: 'aprender-pratica', area: 'aprender', m: [15, 5, 45, 10], tpl: m => `Praticar uma habilidade nova por ${m} min`, rec: true, days: [2, 4, 6, 0] },
+  { k: 'aprender-pratica', area: 'aprender', m: [15, 5, 45, 10], tpl: m => `Praticar uma habilidade nova por ${m} min`, link: 'foco', rec: true, days: [2, 4, 6, 0] },
   { k: 'aprender-idioma', area: 'aprender', m: [10, 2, 30, 5], tpl: m => `Idioma: ${m} min (app, aula ou podcast)` },
   { k: 'aprender-aula', area: 'aprender', t: 'Assistir uma aula ou vídeo que te ensine algo', min: 20 },
   { k: 'aprender-podcast', area: 'aprender', t: 'Ouvir um podcast educativo (vale no trânsito)', min: 0, d: 1 },
@@ -341,6 +341,12 @@ const ACHIEVEMENTS = [
   { id: 'c15', icon: '🃏', name: 'Colecionador', desc: 'Colete 15 cartas', test: s => s.cards.length >= 15 },
   { id: 'c30', icon: '🗂️', name: 'Coleção completa', desc: 'Colete todas as cartas', test: s => s.cards.length >= CARDS.length },
   { id: 'b3', icon: '📚', name: 'Leitor', desc: 'Leia 3 resumos de livros', test: s => s.booksRead.length >= 3 },
+  { id: 'p5', icon: '🏆', name: 'Perfeccionista', desc: '5 dias perfeitos', test: s => Object.values(s.days).filter(r => r.bonus).length >= 5 },
+  { id: 'light', icon: '😮‍💨', name: 'Não zerou', desc: 'Manter a sequência num dia corrido', test: s => Object.values(s.days).some(r => r.light && r.snap && r.snap.n && r.snap.done / r.snap.n >= 0.7) },
+  { id: 'rotina', icon: '🌱', name: 'Rotina montada', desc: 'Adicione 5 missões prontas', test: s => s.extra.length >= 5 },
+  { id: 'f600', icon: '🎓', name: 'Estudioso', desc: '10 horas de foco', test: s => sum(s.focus, 'min') >= 600 },
+  { id: 'debt1', icon: '💳', name: 'Uma a menos', desc: 'Quite uma dívida', test: s => !!s.fin && s.fin.debts.some(x => x.total > 0 && x.paid >= x.total) },
+  { id: 'save4', icon: '🐷', name: 'Cofrinho', desc: 'Guarde dinheiro em 4 semanas diferentes', test: s => !!s.fin && new Set(s.fin.saves.map(x => weekStart(x.date))).size >= 4 },
   { id: 'hard', icon: '💀', name: 'Sem desculpas', desc: 'Ative o Modo Difícil', test: s => s.profile.hardMode },
 ];
 
