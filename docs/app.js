@@ -24,6 +24,7 @@ const diffFromMin = m => m <= 10 ? 1 : m <= 30 ? 2 : 3;
 /* Calcula a dificuldade de uma missão criada pelo usuário: pelo tempo escrito no título
    (ex.: "estudar 40 min", "1h de violão") ou pelo tempo escolhido, e sobe um nível
    para atividades que costumam exigir mais esforço. */
+const TIME_RE = /(\d+(?:[.,]\d+)?)\s*(h|hr|hora|horas|min|mins|minuto|minutos)\b/i;
 const HARD_WORDS = /(academia|treino|treinar|correr|corrida|musculacao|estudar|estudo|prova|banho frio|jejum|sem celular|sem acucar|sem alcool|acordar cedo|madrugar|terapia)/;
 function estimateQuest(title, chosenMin) {
   const t = norm(title);
@@ -92,16 +93,18 @@ function questsFor(d, includeHidden = false) {
   if (has('exercicio')) {
     const x = w('exercicio');
     const min = Math.min(60, b.ex + 5 * (x - 1));
-    if (!S.extra.includes('treino-forca')) add({ id: 'ex-mover', area: 'exercicio', title: `Treinar ou caminhar ${min} min`, link: 'treino', need: min });
+    const forcaHoje = S.extra.includes('treino-forca') && LIBRARY.find(L => L.k === 'treino-forca').days.includes(parseD(d).getDay());
+    if (!forcaHoje) add({ id: 'ex-mover', area: 'exercicio', title: `Treinar ou caminhar ${min} min`, link: 'treino', need: min, min, scal: { floor: 10, tpl: m => `Treinar ou caminhar ${m} min` } });
     const reps = Math.min(80, 10 + 5 * (x - 1));
-    add({ id: 'ex-flexoes', area: 'exercicio', type: 'count', target: reps, step: 5, title: `${reps} flexões ao longo do dia` });
+    add({ id: 'ex-flexoes', area: 'exercicio', type: 'count', target: reps, step: 5, title: `${reps} flexões ao longo do dia`, min: 5 });
   }
   if (has('mente')) {
     const x = w('mente');
     const m = Math.min(15, 2 + x);
-    add({ id: 'mente-meditar', area: 'mente', title: `Meditar ${m} min`, link: 'meditacao', need: m });
-    add({ id: 'mente-diario', area: 'mente', title: 'Escrever no diário', link: 'diario' });
-    add({ id: 'mente-ler', area: 'mente', title: `Ler ${Math.min(30, 5 + 3 * (x - 1))} páginas`, link: 'livros' });
+    add({ id: 'mente-meditar', area: 'mente', title: `Meditar ${m} min`, link: 'meditacao', need: m, min: m, scal: { floor: 2, tpl: v => `Meditar ${v} min` } });
+    add({ id: 'mente-diario', area: 'mente', title: 'Escrever no diário', link: 'diario', min: 10, scal: { floor: 3, tpl: v => v <= 5 ? 'Escrever 3 linhas no diário' : 'Escrever no diário' } });
+    const pg = Math.min(30, 5 + 3 * (x - 1));
+    if (!S.extra.some(k => k.startsWith('leitura-'))) add({ id: 'mente-ler', area: 'mente', title: `Ler ${pg} páginas`, link: 'livros', min: Math.round(pg * 1.5), scal: { floor: 3, tpl: v => `Ler ${Math.max(2, Math.round(v / 1.5))} páginas` } });
   }
   if (has('tela')) {
     const x = w('tela');
@@ -109,23 +112,61 @@ function questsFor(d, includeHidden = false) {
     if (x >= 3) add({ id: 'tela-manha', area: 'tela', title: `Sem celular nos primeiros ${x >= 6 ? 60 : 30} min do dia` });
   }
   if (has('banho')) {
-    add({ id: 'banho', area: 'banho', title: `Banho frio de ${fmtSec(Math.min(180, 30 + 15 * (w('banho') - 1)))}` });
+    add({ id: 'banho', area: 'banho', title: `Banho frio de ${fmtSec(Math.min(180, 30 + 15 * (w('banho') - 1)))}`, min: 3 });
   }
   if (S.fin) for (const q of finQuests(d, wk)) add(q);
   for (const L of LIBRARY) {
     if (!S.extra.includes(L.k)) continue;
     if (S.fin && (L.k === 'grana-gastos' || L.k === 'grana-impulso')) continue; // já cobertas pelos desafios financeiros
+    if (L.days && !L.days.includes(parseD(d).getDay())) continue;
     const x = w(L.area);
-    add({ id: 'p-' + L.k, area: L.area, title: L.t(x), diff: L.d ? L.d(x) : diffFromMin(L.m(x)), link: L.link, lib: true });
+    if (L.m) { const [b0, st, cap, floor] = L.m, mm = Math.min(cap, b0 + st * (x - 1));
+      add({ id: 'p-' + L.k, area: L.area, title: L.tpl(mm), diff: diffFromMin(mm), min: mm, scal: { floor, tpl: L.tpl }, link: L.link, lib: true });
+    } else add({ id: 'p-' + L.k, area: L.area, title: L.t, diff: L.d || diffFromMin(L.min), min: L.min, link: L.link, lib: true });
   }
   for (const c of S.custom) {
     if (c.from && d < c.from) continue;
-    list.push({ id: c.id, area: c.area || 'custom', title: c.title, diff: c.diff, xp: 10 * c.diff, custom: true });
+    const e = estimateQuest(c.title, c.min || 15), q = { id: c.id, area: c.area || 'custom', title: c.title, diff: c.diff, xp: 10 * c.diff, custom: true, min: e.m };
+    // Se o nome tem um tempo ("Violão 40 min"), a missão pode encolher trocando o número.
+    if (e.fromTitle && e.m >= 15) q.scal = { floor: Math.max(10, roundMin(e.m / 3)), tpl: m => c.title.replace(TIME_RE, `${m} min`) };
+    list.push(q);
   }
+  fitToDay(list, d);
   const order = id => { const i = S.order.indexOf(id); return i < 0 ? 1e6 : i; };
   list.sort((a, b2) => order(a.id) - order(b2.id));
-  return includeHidden ? list : list.filter(q => !S.hidden.includes(q.id));
+  return includeHidden ? list : list.filter(q => !S.hidden.includes(q.id) && !q.dropped);
 }
+
+/* ---------- Tempo do dia ---------- */
+// Tempo livre estimado: 24h - 8h de sono - trabalho (+1h de deslocamento) - 2h30 de refeições, banho e afins.
+// Metade+ disso pode ir para as missões; o resto é descanso.
+const workDays = () => S.profile.workDays || [1, 2, 3, 4, 5];
+const workHours = () => S.profile.workHours ?? 8;
+const isWorkday = d => workHours() > 0 && workDays().includes(parseD(d).getDay());
+function budgetFor(working) {
+  const free = (24 - 8 - (working && workHours() > 0 ? workHours() + 1 : 0) - 2.5) * 60;
+  return clamp(Math.round(free * 0.6), 45, 240); // no máximo 4h de missões, mesmo de folga
+}
+const timeBudget = d => budgetFor(isWorkday(d));
+const roundMin = m => m >= 10 ? Math.round(m / 5) * 5 : Math.round(m);
+// Encolhe as missões que têm versão menor até caber no tempo do dia. No "dia corrido", tudo vai para a versão mínima
+// e missões longas sem versão menor saem do dia.
+function fitToDay(list, d) {
+  const light = !!dayRec(d).light, active = list.filter(q => !S.hidden.includes(q.id));
+  const budget = timeBudget(d);
+  const fixed = active.filter(q => !q.scal).reduce((t, q) => t + (q.min || 0), 0);
+  const flex = active.filter(q => q.scal).reduce((t, q) => t + q.min, 0);
+  const f = light ? 0 : flex && fixed + flex > budget ? Math.max(0, (budget - fixed) / flex) : 1;
+  for (const q of list) {
+    if (light && !q.scal && (q.min || 0) >= 30) { q.dropped = true; continue; }
+    if (!q.scal || f >= 1) continue;
+    // No dia corrido vale até metade do mínimo normal: o importante é não zerar.
+    const m = light ? Math.max(2, roundMin(q.scal.floor / 2)) : Math.max(q.scal.floor, roundMin(q.min * f));
+    q.min = m; q.title = q.scal.tpl(m); q.diff = Math.min(q.diff, diffFromMin(m)); q.xp = 10 * q.diff;
+    if (q.need) q.need = m;
+  }
+}
+const dayMinutes = d => questsFor(d).reduce((t, q) => t + (q.min || 0), 0);
 
 const dayRec = d => S.days[d] || { done: {} };
 const ensureDay = d => (S.days[d] = S.days[d] || { done: {}, xp: 0 });
@@ -244,6 +285,7 @@ function render() {
 const header = (title, back = true) => `<div class="topbar">${back ? `<button class="icon-btn" data-a="back">‹</button>` : '<span></span>'}<h2>${title}</h2><span style="width:40px"></span></div>`;
 
 /* ---------- Onboarding ---------- */
+const WORK_OPTS = [[0, 'Não trabalho no momento'], [4, 'Umas 4 horas'], [6, 'Umas 6 horas'], [8, '8 horas'], [10, '10 horas ou mais']];
 const OB_Q = {
   sono: { q: 'Como anda o seu sono?', o: [['mal', 'Durmo mal ou pouco', 0], ['ok', 'Mais ou menos', 1], ['bem', 'Durmo bem e regular', 2]] },
   agua: { q: 'Quanta água você bebe por dia?', o: [['1000', 'Menos de 1 litro', 0], ['1500', 'Entre 1 e 2 litros', 1], ['2000', 'Mais de 2 litros', 2]] },
@@ -254,7 +296,7 @@ const OB_Q = {
 };
 function obSteps() {
   const a = UI.ob.a.areas;
-  return ['welcome', 'name', 'areas', 'wake', ...Object.keys(OB_Q).filter(k => a.includes(k)), 'hard', 'result'];
+  return ['welcome', 'name', 'areas', 'wake', 'work', ...Object.keys(OB_Q).filter(k => a.includes(k)), 'hard', 'result'];
 }
 function viewOnboarding() {
   const steps = obSteps(), i = UI.ob.step, s = steps[i], a = UI.ob.a;
@@ -270,6 +312,8 @@ function viewOnboarding() {
   if (s === 'areas') return `${bar}<div class="stack-lg"><h1>O que você quer mudar?</h1><p class="muted">Escolha as áreas do seu programa. Dá para mudar depois.</p>
     <div>${CORE_AREAS.map(k => [k, AREAS[k]]).map(([k, v]) =>
       `<button class="option ${a.areas.includes(k) ? 'on' : ''}" data-a="ob-area" data-k="${k}">${v.icon} ${v.name}</button>`).join('')}</div>${nav(a.areas.length > 0)}</div>`;
+  if (s === 'work') return `${bar}<div class="stack-lg"><h1>Quantas horas você trabalha ou estuda por dia?</h1><p class="muted">As missões vão caber no seu tempo livre. Em dias de trabalho, as maiores encolhem.</p>
+    <div>${WORK_OPTS.map(([h, l]) => `<button class="option ${a.work === h ? 'on' : ''}" data-a="ob-work" data-v="${h}">${l}</button>`).join('')}</div>${nav(a.work !== undefined)}</div>`;
   if (s === 'wake') return `${bar}<div class="stack-lg"><h1>Que horas você quer acordar?</h1><p class="muted">Vamos montar o horário de dormir a partir disso (8 horas antes).</p>
     <input id="ob-wake" type="time" value="${a.wake}">${nav()}</div>`;
   if (OB_Q[s]) return `${bar}<div class="stack-lg"><h1>${OB_Q[s].q}</h1><div>${OB_Q[s].o.map(([v, label]) =>
@@ -300,7 +344,7 @@ function obNext() {
 function finishOnboarding() {
   const a = UI.ob.a, t = today();
   S.profile = {
-    name: a.name, wake: a.wake, areas: a.areas, hardMode: !!a.hard, createdAt: t,
+    name: a.name, wake: a.wake, workHours: a.work ?? 8, workDays: [1, 2, 3, 4, 5], areas: a.areas, hardMode: !!a.hard, createdAt: t,
     baseline: { agua: +(a.agua || 1500), ex: +(a.exercicio || 15), tela: Math.max(30, +(a.tela || 120) - 15) },
     answers: Object.fromEntries(Object.keys(OB_Q).map(k => [k, a[k]])),
   };
@@ -346,6 +390,9 @@ function viewHoje() {
     <button class="icon-btn" data-a="day" data-d="1" ${n >= P.length ? 'disabled style="opacity:.3"' : ''}>›</button>
   </div>
   <div class="progress" style="margin-bottom:6px"><span style="width:${pct}%"></span></div>
+  ${isToday && S.profile.workHours === undefined ? `<div class="card stack" style="margin-bottom:12px"><h3>⏰ Quantas horas você trabalha por dia?</h3><p class="small muted">Para as missões caberem no seu tempo livre.</p><div class="row wrap">${WORK_OPTS.map(([h, l]) => `<button class="chip" data-a="set-work" data-v="${h}">${h ? h + (h === 10 ? 'h+' : 'h') : 'Não trabalho'}</button>`).join('')}</div></div>` : ''}
+  ${isToday ? `<div class="card tight row" style="margin-bottom:12px"><span>⏱️</span><p class="small grow">~${dayMinutes(d)} min de missões hoje · ideal até ~${timeBudget(d)} min${isWorkday(d) ? ' em dia de trabalho' : ' na folga'}${dayMinutes(d) > timeBudget(d) * 1.25 ? '. Está pesado: use o Dia corrido ou oculte algo.' : ''}</p><button class="btn sm ${rec.light ? 'primary' : ''}" data-a="light">${rec.light ? '😮‍💨 Dia corrido' : 'Dia corrido?'}</button></div>` : ''}
+  ${isToday && rec.light ? '<p class="muted small" style="margin:-4px 0 12px">Modo dia corrido: tudo na versão mínima, e as missões longas saem de hoje. Fazer o mínimo também conta. 💪</p>' : ''}
   <p class="muted small" style="margin-bottom:14px">${isToday ? `Complete ${Math.round(threshold() * 100)}% para manter a sequência.` : d < t ? (rec.frozen ? '❄️ Dia salvo por congelamento.' : rec.penalty ? '💀 Dia perdido (penalidade aplicada).' : 'Dia encerrado (somente leitura).') : 'Missões previstas para este dia.'}</p>
   ${qs.map(q => questHTML(q, rec, isToday)).join('') || '<div class="card muted">Nenhuma missão. Adicione uma abaixo.</div>'}
   ${isToday ? `<div class="row" style="margin-top:14px"><button class="btn grow" data-a="new-quest">＋ Missão</button><button class="btn grow" data-a="open" data-sub="travado">🤔 Travado?</button></div>` : `<button class="btn block" style="margin-top:14px" data-a="day-today">Voltar para hoje</button>`}
@@ -403,12 +450,13 @@ const weekendSpent = d => { const sat = addDays(weekStart(d), 5), sun = addDays(
 const debtLeft = x => Math.max(0, x.total - x.paid);
 function finQuests(d, w) {
   const F = S.fin, wd = parseD(d).getDay(), T = finTargets(Math.min(10, w));
-  const q = (id, title, diff, extra = {}) => ({ id: 'f-' + id, area: 'grana', title, diff, link: 'financas', ...extra });
+  const MIN = { anotar: 5, dividas: 10, negociar: 20, renda: 30, cortar: 10, planejar: 10, orcamento: 15, precos: 0, reserva: 5, assinaturas: 10, '48h': 0, fds: 0, 'fds-fim': 0, guardar: 5, revisar: 15, essencial: 0 };
+  const q = (id, title, diff, extra = {}) => ({ id: 'f-' + id, area: 'grana', title, diff, link: 'financas', min: MIN[id] || 0, ...extra });
   const list = [q('anotar', 'Registrar os gastos do dia (ou marcar “não gastei”)', 1)];
   const tight = F.mode === 'quebrado' || F.mode === 'apertado';
   if (tight) list.push(q('essencial', 'Nada de gasto fora do essencial hoje', 2));
   const byDay = {
-    quebrado: { 1: ['dividas', 'Atualizar a lista de dívidas e quanto falta', 1], 2: ['negociar', 'Tentar negociar uma dívida (app do banco, credor ou feirão oficial)', 3], 3: ['renda', '30 min buscando renda extra (bico, freela, vender algo)', 2], 4: ['cortar', 'Cortar ou pausar um gasto que não é essencial', 2], 5: ['planejar', 'Planejar um fim de semana barato ou de graça', 1] },
+    quebrado: { 1: ['dividas', 'Atualizar a lista de dívidas e quanto falta', 1], 2: ['negociar', 'Tentar negociar uma dívida (app do banco, credor ou feirão oficial)', 3], 3: ['renda', '30 min buscando renda extra (bico, freela, vender algo)', 2, { scal: { floor: 15, tpl: m => `${m} min buscando renda extra (bico, freela, vender algo)` } }], 4: ['cortar', 'Cortar ou pausar um gasto que não é essencial', 2], 5: ['planejar', 'Planejar um fim de semana barato ou de graça', 1] },
     apertado: { 1: ['orcamento', 'Revisar o orçamento da semana', 1], 3: ['precos', 'Comparar preços antes de qualquer compra', 1], 5: ['planejar', 'Planejar um fim de semana barato', 1] },
     estavel: { 1: ['reserva', `Transferir ${brl(T.save)} para a reserva logo cedo`, 2], 3: ['assinaturas', 'Revisar assinaturas e gastos recorrentes', 1], 5: ['48h', 'Compra grande? Espere 48h antes de decidir', 1] },
     sobrando: { 1: ['reserva', `Transferir ${brl(T.save)} para a reserva ou investimento`, 2], 3: ['assinaturas', 'Revisar assinaturas e gastos recorrentes', 1], 5: ['48h', 'Compra grande? Espere 48h antes de decidir', 1] },
@@ -486,8 +534,11 @@ function viewRotina() {
   const allOn = recs.every(L => S.extra.includes(L.k));
   const wk = Math.min(10, Math.ceil(Math.max(1, dayNum(today())) / 7) + (S.program.weekOffset || 0));
   const item = L => {
-    const on = S.extra.includes(L.k), d = L.d ? L.d(wk) : diffFromMin(L.m(wk));
-    return `<div class="list-item"><div class="grow"><b class="small">${esc(L.t(wk))}</b><p class="muted" style="font-size:12px">${DIFF[d]} · +${10 * d} XP${L.rec ? ' · ⭐ recomendada' : ''}</p></div>
+    const on = S.extra.includes(L.k);
+    const mm = L.m ? Math.min(L.m[2], L.m[0] + L.m[1] * (wk - 1)) : L.min, d = L.m ? diffFromMin(mm) : (L.d || diffFromMin(L.min));
+    const when = L.days ? L.days.map(x => WEEKDAYS[x]).join(', ') : 'todo dia';
+    const dur = mm ? ` · ~${mm} min${L.m ? ' (encolhe em dia cheio)' : ''}` : '';
+    return `<div class="list-item"><div class="grow"><b class="small">${esc(L.m ? L.tpl(mm) : L.t)}</b><p class="muted" style="font-size:12px">${DIFF[d]} · +${10 * d} XP${dur} · ${when}${L.rec ? ' · ⭐ recomendada' : ''}</p></div>
       <button class="btn sm ${on ? '' : 'primary'}" data-a="lib-toggle" data-k="${L.k}">${on ? 'Remover' : 'Adicionar'}</button></div>`;
   };
   return `${header('Montar rotina')}
@@ -496,7 +547,7 @@ function viewRotina() {
     <p class="muted small">Para uma fase nova, com mais tempo para você: estudar, aprender algo, voltar a ler, malhar, cuidar da cabeça, cozinhar e organizar o dinheiro. São ${recs.length} missões que ficam um pouco mais difíceis a cada semana.</p>
     <button class="btn ${allOn ? '' : 'primary'} block" data-a="lib-rec" ${allOn ? 'disabled' : ''}>${allOn ? '✅ Pacote adicionado' : 'Adicionar pacote recomeço'}</button>
   </div>
-  <p class="muted small" style="margin:14px 0 4px">Ou escolha uma por uma. A dificuldade e o XP já vêm definidos. Hoje você tem <b>${questsFor(today()).length}</b> missões; se ficar pesado, oculte algumas em Perfil › Editar missões.</p>
+  <p class="muted small" style="margin:14px 0 4px">Ou escolha uma por uma. A dificuldade e o XP já vêm definidos. Hoje: <b>${questsFor(today()).length}</b> missões, ~${dayMinutes(today())} min (o ideal para hoje é até ~${timeBudget(today())} min). Missões grandes encolhem sozinhas nos dias de trabalho.</p>
   <button class="card row" style="width:100%;text-align:left;margin-top:14px" data-a="open" data-sub="financas"><span style="font-size:28px">💰</span><div class="grow"><b>Desafios financeiros</b><p class="muted small">${S.fin ? 'Ativos · ' + FIN_MODES[S.fin.mode].name : 'Metas de guardar, limite de fim de semana e plano para sair das dívidas'}</p></div><span class="muted">›</span></button>
   ${LIB_GROUPS.map(g => `<div class="section-title"><h3>${AREAS[g].icon} ${AREAS[g].name}</h3></div><div class="card">${LIBRARY.filter(L => L.area === g).map(item).join('')}</div>`).join('')}`;
 }
@@ -900,6 +951,10 @@ function viewConfig() {
   </div>
   <div class="section-title"><h3>Áreas do programa</h3></div>
   <div class="card row wrap">${CORE_AREAS.map(k => [k, AREAS[k]]).map(([k, v]) => `<button class="chip ${p.areas.includes(k) ? 'on' : ''}" data-a="cf-area" data-k="${k}">${v.icon} ${v.name}</button>`).join('')}</div>
+  <div class="section-title"><h3>Trabalho</h3></div>
+  <div class="card stack"><p class="small muted">Horas por dia</p><div class="row wrap">${WORK_OPTS.map(([h]) => `<button class="chip ${workHours() === h ? 'on' : ''}" data-a="cf-work" data-v="${h}">${h ? h + (h === 10 ? 'h+' : 'h') : 'Não trabalho'}</button>`).join('')}</div>
+    <p class="small muted">Dias de trabalho</p><div class="row wrap">${[1, 2, 3, 4, 5, 6, 0].map(x => `<button class="chip ${workDays().includes(x) ? 'on' : ''}" data-a="cf-wday" data-v="${x}">${WEEKDAYS[x]}</button>`).join('')}</div>
+    <p class="small muted">Tempo livre estimado para missões: ~${budgetFor(true)} min em dia de trabalho e ~${budgetFor(false)} min em dia de folga.</p></div>
   <div class="section-title"><h3>Dificuldade</h3></div>
   <div class="card row"><div class="grow"><b>💀 Modo Difícil</b><p class="muted small">Exige 100% das missões. Dia perdido: −50 XP e −25 moedas.</p></div>
     <label class="switch"><input type="checkbox" ${p.hardMode ? 'checked' : ''} data-c="cf-hard"><span></span></label></div>
@@ -961,6 +1016,11 @@ const actions = {
   'lib-toggle': el => { const k = el.dataset.k; S.extra = S.extra.includes(k) ? S.extra.filter(x => x !== k) : [...S.extra, k]; S.routineSeen = true; commit(); },
   'lib-rec': () => { for (const L of LIBRARY) if (L.rec && !S.extra.includes(L.k)) S.extra.push(L.k); S.routineSeen = true; commit(); toast('🌱 Pacote recomeço adicionado às missões de hoje'); },
   'routine-dismiss': () => { S.routineSeen = true; commit(); },
+  'ob-work': el => { UI.ob.a.work = +el.dataset.v; render(); },
+  'set-work': el => { S.profile.workHours = +el.dataset.v; S.profile.workDays = S.profile.workDays || [1, 2, 3, 4, 5]; commit(); toast('Missões ajustadas ao seu tempo'); },
+  'light': () => { const r = ensureDay(today()); r.light = !r.light; commit(); toast(r.light ? '😮‍💨 Versão mínima de tudo hoje' : 'Missões normais de volta'); },
+  'cf-work': el => { S.profile.workHours = +el.dataset.v; commit(); },
+  'cf-wday': el => { const v = +el.dataset.v, a = workDays(); S.profile.workDays = a.includes(v) ? a.filter(x => x !== v) : [...a, v]; commit(); },
 
   'fin-mode': el => { UI.finMode = el.dataset.v; render(); },
   'fin-start': () => {

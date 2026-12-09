@@ -21,48 +21,54 @@ const AREAS = {
 // Áreas do programa base (perguntadas no início)
 const CORE_AREAS = ['sono', 'agua', 'exercicio', 'mente', 'tela', 'banho'];
 
-// Biblioteca de missões prontas. m = minutos aproximados (define a dificuldade), d = dificuldade fixa.
-// Funções recebem w = semana do programa (1 a 10), para a missão crescer com o tempo.
+// Biblioteca de missões prontas.
+// m: [início, + por semana, máximo, mínimo] em minutos, e tpl(minutos) gera o título. Essas missões encolhem
+// sozinhas quando o dia não tem tempo (dias de trabalho, "dia corrido").
+// Sem m: missão fixa, com t (título), min (minutos aproximados; 0 = feita ao longo do dia) e d (dificuldade, opcional).
+// days: dias da semana em que aparece (0 = domingo). Sem days: todo dia.
 const LIBRARY = [
-  { k: 'estudo-bloco', area: 'estudo', t: w => `Estudar ${Math.min(90, 25 + 5 * (w - 1))} min sem celular por perto`, m: w => 25 + 5 * (w - 1), link: 'foco', rec: true },
-  { k: 'estudo-revisar', area: 'estudo', t: () => 'Revisar por 10 min o que estudou ontem', m: () => 10 },
-  { k: 'estudo-resumo', area: 'estudo', t: () => 'Escrever 3 frases sobre o que aprendeu hoje', m: () => 5, link: 'diario' },
-  { k: 'estudo-plano', area: 'estudo', t: () => 'Escolher a tarefa de estudo mais importante de amanhã', m: () => 5 },
+  { k: 'estudo-bloco', area: 'estudo', m: [25, 5, 90, 15], tpl: m => `Estudar ${m} min sem celular por perto`, link: 'foco', rec: true, days: [1, 2, 3, 4, 5, 6] },
+  { k: 'estudo-revisar', area: 'estudo', t: 'Revisar por 10 min o que estudou ontem', min: 10 },
+  { k: 'estudo-resumo', area: 'estudo', t: 'Escrever 3 frases sobre o que aprendeu hoje', min: 5, link: 'diario' },
+  { k: 'estudo-plano', area: 'estudo', t: 'Escolher a tarefa de estudo mais importante de amanhã', min: 5 },
 
-  { k: 'aprender-pratica', area: 'aprender', t: w => `Praticar uma habilidade nova por ${Math.min(45, 15 + 5 * (w - 1))} min`, m: w => 15 + 5 * (w - 1), rec: true },
-  { k: 'aprender-idioma', area: 'aprender', t: w => `Idioma: ${Math.min(30, 10 + 2 * (w - 1))} min (app, aula ou podcast)`, m: w => 10 + 2 * (w - 1) },
-  { k: 'aprender-aula', area: 'aprender', t: () => 'Assistir uma aula ou vídeo que te ensine algo', m: () => 20 },
-  { k: 'aprender-podcast', area: 'aprender', t: () => 'Ouvir um podcast educativo', m: () => 20 },
+  { k: 'aprender-pratica', area: 'aprender', m: [15, 5, 45, 10], tpl: m => `Praticar uma habilidade nova por ${m} min`, rec: true, days: [2, 4, 6, 0] },
+  { k: 'aprender-idioma', area: 'aprender', m: [10, 2, 30, 5], tpl: m => `Idioma: ${m} min (app, aula ou podcast)` },
+  { k: 'aprender-aula', area: 'aprender', t: 'Assistir uma aula ou vídeo que te ensine algo', min: 20 },
+  { k: 'aprender-podcast', area: 'aprender', t: 'Ouvir um podcast educativo (vale no trânsito)', min: 0, d: 1 },
 
-  { k: 'leitura-noite', area: 'leitura', t: () => 'Ler 10 min na cama em vez de usar o celular', m: () => 10, rec: true },
-  { k: 'leitura-paginas', area: 'leitura', t: w => `Ler ${Math.min(40, 10 + 3 * (w - 1))} páginas de um livro`, m: w => 15 + 4 * (w - 1), link: 'livros' },
-  { k: 'leitura-anotar', area: 'leitura', t: () => 'Anotar uma ideia do que você leu', m: () => 5 },
+  { k: 'leitura-noite', area: 'leitura', t: 'Ler 10 min na cama em vez de usar o celular', min: 10, rec: true },
+  { k: 'leitura-paginas', area: 'leitura', m: [15, 4, 60, 5], tpl: m => `Ler ${Math.max(3, Math.round(m / 1.5))} páginas de um livro`, link: 'livros' },
+  { k: 'leitura-anotar', area: 'leitura', t: 'Anotar uma ideia do que você leu', min: 5 },
 
-  { k: 'treino-forca', area: 'treino', t: w => `Treino de força: ${Math.min(75, 35 + 5 * (w - 1))} min`, m: w => 35 + 5 * (w - 1), link: 'treino', rec: true },
-  { k: 'treino-passos', area: 'treino', t: w => `Caminhar ${(6 + 0.5 * (w - 1)).toLocaleString('pt-BR')} mil passos`, d: () => 2 },
-  { k: 'treino-alongar', area: 'treino', t: () => 'Alongar 10 min', m: () => 10 },
-  { k: 'treino-proteina', area: 'treino', t: () => 'Bater a meta de proteína do dia', d: () => 2, link: 'calorias' },
+  { k: 'treino-forca', area: 'treino', m: [35, 5, 75, 20], tpl: m => `Treino de força: ${m} min`, link: 'treino', rec: true, days: [1, 3, 5, 6] },
+  { k: 'treino-passos', area: 'treino', t: 'Caminhar 7 mil passos (somando o dia todo)', min: 0, d: 2 },
+  { k: 'treino-alongar', area: 'treino', t: 'Alongar 10 min', min: 10 },
+  { k: 'treino-proteina', area: 'treino', t: 'Bater a meta de proteína do dia', min: 0, d: 2, link: 'calorias' },
 
-  { k: 'coracao-conversar', area: 'coracao', t: () => 'Conversar de verdade com um amigo ou alguém da família', m: () => 20, rec: true },
-  { k: 'coracao-ex', area: 'coracao', t: () => 'Não olhar redes nem conversas antigas do(a) ex', d: () => 2, rec: true },
-  { k: 'coracao-sentir', area: 'coracao', t: () => 'Escrever como você está se sentindo hoje', m: () => 10, link: 'diario' },
-  { k: 'coracao-sol', area: 'coracao', t: () => 'Sair de casa e pegar sol por 15 min', m: () => 15 },
-  { k: 'coracao-voce', area: 'coracao', t: () => 'Fazer uma coisa só por diversão, sem culpa', m: () => 30 },
+  { k: 'coracao-conversar', area: 'coracao', t: 'Conversar de verdade com um amigo ou alguém da família', min: 10, d: 2, rec: true },
+  { k: 'coracao-ex', area: 'coracao', t: 'Não olhar redes nem conversas antigas do(a) ex', min: 0, d: 2, rec: true },
+  { k: 'coracao-sentir', area: 'coracao', t: 'Escrever como você está se sentindo hoje', min: 10, link: 'diario' },
+  { k: 'coracao-sol', area: 'coracao', t: 'Sair de casa e pegar sol por 15 min', min: 15 },
+  { k: 'coracao-voce', area: 'coracao', t: 'Fazer uma coisa só por diversão, sem culpa', min: 30, days: [5, 6, 0] },
 
-  { k: 'casa-cozinhar', area: 'casa', t: () => 'Cozinhar uma refeição de verdade', d: () => 2, rec: true },
-  { k: 'casa-cama', area: 'casa', t: () => 'Arrumar a cama ao acordar', m: () => 2 },
-  { k: 'casa-arrumar', area: 'casa', t: () => '10 min de arrumação na casa', m: () => 10 },
-  { k: 'casa-louca', area: 'casa', t: () => 'Dormir com a pia limpa', m: () => 10 },
-  { k: 'casa-roupa', area: 'casa', t: () => 'Cuidar da roupa (lavar, estender ou guardar)', m: () => 15 },
+  { k: 'casa-cozinhar', area: 'casa', t: 'Cozinhar uma refeição de verdade (faça a mais para marmita)', min: 40, d: 2, rec: true, days: [0, 6] },
+  { k: 'casa-cama', area: 'casa', t: 'Arrumar a cama ao acordar', min: 2 },
+  { k: 'casa-arrumar', area: 'casa', t: '10 min de arrumação na casa', min: 10 },
+  { k: 'casa-louca', area: 'casa', t: 'Dormir com a pia limpa', min: 10 },
+  { k: 'casa-roupa', area: 'casa', t: 'Cuidar da roupa da semana (lavar, estender, guardar)', min: 30, days: [6] },
 
-  { k: 'grana-gastos', area: 'grana', t: () => 'Anotar todos os gastos do dia', m: () => 5, rec: true },
-  { k: 'grana-impulso', area: 'grana', t: () => 'Dia sem delivery e sem compra por impulso', d: () => 2 },
-  { k: 'grana-guardar', area: 'grana', t: () => 'Separar um valor para guardar, mesmo que pequeno', m: () => 5 },
+  { k: 'grana-gastos', area: 'grana', t: 'Anotar todos os gastos do dia', min: 5, rec: true },
+  { k: 'grana-impulso', area: 'grana', t: 'Dia sem delivery e sem compra por impulso', min: 0, d: 2 },
+  { k: 'grana-guardar', area: 'grana', t: 'Separar um valor para guardar, mesmo que pequeno', min: 5 },
 
-  { k: 'social-msg', area: 'social', t: () => 'Mandar mensagem para alguém de quem você gosta', m: () => 5 },
-  { k: 'social-sair', area: 'social', t: () => 'Fazer algo fora de casa com outras pessoas', d: () => 3 },
-  { k: 'social-novo', area: 'social', t: () => 'Puxar conversa com alguém novo', d: () => 2 },
+  { k: 'social-msg', area: 'social', t: 'Mandar mensagem para alguém de quem você gosta', min: 5 },
+  { k: 'social-sair', area: 'social', t: 'Fazer algo fora de casa com outras pessoas', min: 120, d: 3, days: [5, 6, 0] },
+  { k: 'social-novo', area: 'social', t: 'Puxar conversa com alguém novo', min: 5, d: 2 },
 ];
+const LIB_GROUPS = ['estudo', 'aprender', 'leitura', 'treino', 'coracao', 'casa', 'grana', 'social'];
+const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+
 // Finanças: situação do usuário define o tamanho das metas.
 // weekend/save = % da renda mensal (limite do fim de semana / quanto guardar por mês); def = valores quando a renda não é informada.
 const FIN_MODES = {
@@ -86,7 +92,6 @@ const RECOVERY_STEPS = [
   { t: 'Busque uma renda extra', d: 'Vender coisas paradas, um bico, um freela. Cada real extra vai direto para a dívida-foco.' },
 ];
 
-const LIB_GROUPS =['estudo', 'aprender', 'leitura', 'treino', 'coracao', 'casa', 'grana', 'social'];
 
 const DIFF = { 1: 'Fácil', 2: 'Médio', 3: 'Difícil' };
 
