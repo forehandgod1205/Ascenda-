@@ -298,7 +298,9 @@ function questsFor(d, includeHidden = false) {
     if (e.fromTitle && e.m >= 15) q.scal = { floor: Math.max(10, roundMin(e.m / 3)), tpl: m => c.title.replace(TIME_RE, `${m} min`) };
     list.push(q);
   }
+  if (dayRec(d).startedAt) lateStart(list, d);
   fitToDay(list, d);
+  if (dayRec(d).startedAt) trimLate(list, d);
   const order = id => { const i = S.order.indexOf(id); return i < 0 ? 1e6 : i; };
   list.sort((a, b2) => SLOT_IX[a.slot] - SLOT_IX[b2.slot] || order(a.id) - order(b2.id));
   return includeHidden ? list : list.filter(q => !S.hidden.includes(q.id) && !q.dropped);
@@ -314,7 +316,49 @@ function budgetFor(working) {
   const free = (24 - ((S.profile && S.profile.sleepH) || 8) - (working && workHours() > 0 ? workHours() + 1 : 0) - 2.5) * 60;
   return clamp(Math.round(free * 0.6), 45, 240); // no máximo 4h de missões, mesmo de folga
 }
-const timeBudget = d => budgetFor(isWorkday(d));
+const timeBudget = d => dayRec(d).startedAt ? lateBudget(d) : budgetFor(isWorkday(d));
+
+/* ---------- Dia que começou tarde ---------- */
+// Quando o dia "começa" no meio (ex.: primeiro dia, já de tarde), só entra o que ainda cabe até dormir.
+const MORNING_ONLY = ['sono-acordar', 'tela-manha', 'p-casa-cama'];
+const fromMin = m => `${z(Math.floor(m / 60) % 24)}:${z(Math.round(m % 60))}`;
+function slotEnd(slot, d) {
+  const s = S.profile.shift && shiftOf(d);
+  if (slot === 'manha') return s ? toMin(s.start) : 12 * 60;
+  if (slot === 'dia') return s ? toMin(s.be) : 18 * 60;
+  return 24 * 60;
+}
+// Hora de deitar (para dormir as horas certas antes de acordar amanhã).
+const bedMin = d => { const b = toMin(wakeOn(addDays(d, 1))) - (S.profile.sleepH || 8) * 60; return b < 12 * 60 ? b + 24 * 60 : b; };
+function lateBudget(d) {
+  const st = toMin(dayRec(d).startedAt), s = S.profile.shift && shiftOf(d), bed = bedMin(d) - 30;
+  let free = 0;
+  if (s) {
+    if (st < toMin(s.start)) free += Math.max(0, toMin(s.start) - st - 45);   // antes do trabalho
+    if (st < toMin(s.be)) free += Math.max(0, toMin(s.be) - Math.max(st, toMin(s.bs)) - 60); // intervalo (menos almoço e deslocamento)
+    free += Math.max(0, bed - Math.max(st, toMin(s.end) + 20));              // depois do trabalho
+  } else free = Math.max(0, bed - st - 90);
+  return clamp(Math.round(free * 0.8), 20, budgetFor(isWorkday(d)));
+}
+// Se mesmo encolhendo não couber, tira as maiores missões que vieram de partes do dia que já passaram.
+function trimLate(list, d) {
+  const budget = timeBudget(d), live = () => list.filter(q => !q.dropped && !S.hidden.includes(q.id));
+  let total = live().reduce((t, q) => t + (q.min || 0), 0);
+  for (const q of live().filter(q => q.moved).sort((a, b) => (b.min || 0) - (a.min || 0))) {
+    if (total <= budget * 1.1) break;
+    q.dropped = true; total -= q.min || 0;
+  }
+}
+function lateStart(list, d) {
+  const st = toMin(dayRec(d).startedAt);
+  for (const q of list) {
+    if (slotEnd(q.slot, d) - st >= 30) continue;          // a parte do dia dessa missão ainda não passou
+    if (MORNING_ONLY.includes(q.id)) { q.dropped = true; continue; }
+    if (q.type === 'count' || !q.min) continue;           // dá para fazer a qualquer hora
+    if (q.scal || q.min <= 10) { q.slot = 'noite'; q.moved = true; continue; } // vai para a noite (encolhe se precisar)
+    q.dropped = true;                                     // longa demais para hoje
+  }
+}
 const roundMin = m => m >= 10 ? Math.round(m / 5) * 5 : Math.round(m);
 // Encolhe as missões que têm versão menor até caber no tempo do dia. No "dia corrido", tudo vai para a versão mínima
 // e missões longas sem versão menor saem do dia.
@@ -605,6 +649,8 @@ function viewHoje() {
   const mins = isToday ? dayMinutes(d) : 0, budget = timeBudget(d);
   const banners = !isToday ? '' : [
     !S.planApplied ? planCard() : '',
+    dayNum(t) === 1 && hour >= 11 && !rec.startedAt && !rec.lateNo ? `<div class="card stack banner" style="border-color:var(--gold)"><h3>🌅 Começou o dia agora?</h3><p class="small">Já são ${fromMin(new Date().getHours() * 60 + new Date().getMinutes())}. Ajusto as missões <b>só de hoje</b> para o que ainda dá tempo até dormir. Amanhã volta o plano completo.</p><div class="row"><button class="btn primary grow" data-a="late-start">Ajustar hoje</button><button class="btn grow" data-a="late-no">Não precisa</button></div></div>` : '',
+    rec.startedAt ? `<div class="card tight row banner"><span style="font-size:22px">🌅</span><p class="small grow">Hoje começou às ${rec.startedAt}: só entrou o que cabe até dormir.</p><button class="btn sm" data-a="late-undo">Desfazer</button></div>` : '',
     !isStandalone() && !S.installDismissed ? `<div class="card tight row banner"><span style="font-size:22px">📲</span><p class="small grow">Instale no iPhone: no Safari, toque em <b>Compartilhar</b> › <b>Adicionar à Tela de Início</b>.</p><button class="icon-btn sm" data-a="install-x" aria-label="Fechar">✕</button></div>` : '',
     S.profile.workHours === undefined ? `<div class="card stack banner"><h3>⏰ Quantas horas você trabalha por dia?</h3><p class="small muted">Para as missões caberem no seu tempo livre.</p><div class="row wrap">${WORK_OPTS.map(([h]) => `<button class="chip" data-a="set-work" data-v="${h}">${h ? h + (h === 10 ? 'h+' : 'h') : 'Não trabalho'}</button>`).join('')}</div></div>` : '',
     !S.routineSeen && !S.extra.length ? `<div class="card stack banner"><div class="row between"><h3>🌱 Monte sua rotina</h3><button class="icon-btn sm" data-a="routine-dismiss" aria-label="Fechar">✕</button></div><p class="small muted">Estudar, aprender algo novo, voltar a ler, malhar, cuidar da casa e da cabeça. Missões prontas, com dificuldade e XP definidos.</p><button class="btn primary block" data-a="open" data-sub="rotina">Ver missões prontas</button></div>` : '',
@@ -1777,6 +1823,9 @@ const actions = {
     closeModal(); render(); scrollTo(0, 0);
   },
   'goto': el => { UI.viewDate = el.dataset.d; render(); },
+  'late-start': () => { const r = ensureDay(today()), n = new Date(); r.startedAt = fromMin(n.getHours() * 60 + n.getMinutes()); commit(); toast('🌅 Missões de hoje ajustadas ao resto do dia'); },
+  'late-no': () => { ensureDay(today()).lateNo = true; commit(); },
+  'late-undo': () => { const r = ensureDay(today()); delete r.startedAt; r.lateNo = true; commit(); },
   'chest-open': () => openChest(),
   'vc-use': el => { const v = S.vouchers.find(x => x.id === el.dataset.id); if (!v || !confirm(`Usar o vale “${v.name}”?`)) return; S.vouchers = S.vouchers.filter(x => x !== v); S.redeems.push({ name: v.name + ' (vale)', icon: v.icon, price: 0, date: today() }); commit(); celebrate('Aproveite! 🎉', `${v.icon || '🎟️'} ${v.name}, por conta da casa.`); },
   'tn-new': () => { UI.tn = { kind: 'jogo', res: 'V' }; tennisModal(); },
