@@ -48,10 +48,9 @@ const LIBRARY = [
   { k: 'treino-forca', area: 'treino', m: [35, 5, 75, 20], tpl: m => `Treino de força: ${m} min`, link: 'treino', rec: true, days: [1, 3, 5, 6] },
   { k: 'treino-passos', area: 'treino', t: 'Caminhar 7 mil passos (somando o dia todo)', min: 0, d: 2 },
   { k: 'treino-alongar', area: 'treino', t: 'Alongar 10 min', min: 10 },
-  { k: 'treino-proteina', area: 'treino', t: 'Bater a meta de proteína do dia', min: 0, d: 2, link: 'calorias' },
+  { k: 'treino-proteina', area: 'treino', t: 'Comer proteína em todas as refeições', min: 0, d: 2 },
 
   { k: 'coracao-conversar', area: 'coracao', t: 'Conversar de verdade com um amigo ou alguém da família', min: 10, d: 2, rec: true },
-  { k: 'coracao-ex', area: 'coracao', t: 'Não olhar redes nem conversas antigas do(a) ex', min: 0, d: 2, rec: true },
   { k: 'coracao-sentir', area: 'coracao', t: 'Escrever como você está se sentindo hoje', min: 10, link: 'diario' },
   { k: 'coracao-sol', area: 'coracao', t: 'Sair de casa e pegar sol por 15 min', min: 15 },
   { k: 'coracao-voce', area: 'coracao', t: 'Fazer uma coisa só por diversão, sem culpa', min: 30, days: [5, 6, 0] },

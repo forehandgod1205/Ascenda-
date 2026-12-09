@@ -206,6 +206,8 @@ function blank() {
 }
 let S;
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { S = blank(); }
+// Missões que saíram do app somem da rotina (o histórico dos dias passados fica como estava).
+S.extra = S.extra.filter(k => LIBRARY.some(L => L.k === k));
 function save() {
   S.bestStreak = Math.max(S.bestStreak, currentStreak());
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Não foi possível salvar'); }
@@ -885,7 +887,6 @@ function viewTools() {
     ['treino', 'dumbbell', '#ff8a3d', 'Treino', 'Treinos prontos e registro'],
     ['livros', 'book', '#f4b740', 'Livros', S.reading ? `Lendo: ${S.reading.t}` : 'Livro atual e resumos'],
     ['financas', 'wallet', '#e6c34a', 'Finanças', S.fin ? FIN_MODES[S.fin.mode].name : 'Dívidas e metas'],
-    ['calorias', 'food', '#7bd389', 'Calorias', 'Contador e macros'],
     ['tela', 'phoneoff', '#ff6b8a', 'Tempo de tela', 'Registro e detox'],
     ['rotina', 'sprout', '#2fd29b', 'Montar rotina', 'Missões prontas'],
     ['lembretes', 'bell', '#3ab7ff', 'Lembretes', 'Notificações e alarmes'],
