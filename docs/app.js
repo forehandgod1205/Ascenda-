@@ -104,8 +104,7 @@ function mountainSVG(n, len) {
     <polyline points="${P(here.pts)}" fill="none" stroke="var(--accent)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
     ${marks}
     <path d="M180 34 V12" stroke="var(--text)" stroke-width="2"/><path d="M180 12 L197 17 L180 22 Z" fill="var(--gold)"/>
-    <circle cx="${here.p[0]}" cy="${here.p[1]}" r="10" fill="var(--accent)" stroke="var(--surface)" stroke-width="3"/>
-    <text x="${here.p[0]}" y="${here.p[1] + 3.5}" text-anchor="middle" font-size="10" font-weight="800" fill="var(--accent-ink)" font-family="Outfit, sans-serif">${ini}</text>
+    <g transform="translate(${here.p[0].toFixed(1)} ${here.p[1].toFixed(1)})">${stickSVG({ color: "var(--text)", pack: "var(--accent)", scale: 1.15, victory: n >= len })}</g>
   </svg>`;
 }
 // Versão compacta: perfil de altitude do dia 1 ao cume.
@@ -2132,6 +2131,19 @@ const INTRO_TIERS = [
 ];
 const introTier = s => [...INTRO_TIERS].reverse().find(t => s >= t.min);
 const introPos = s => s >= 66 ? 1 : Math.min(.97, Math.sqrt(s / 66));
+// Bonequinho palito com os pés na origem. walk = { begin, dur } faz pernas e braços balançarem durante a subida.
+function stickSVG({ color = '#eef0f3', pack = '#2fd29b', scale = 1, walk = null, victory = false } = {}) {
+  const sw = (a, ph) => walk ? `<animateTransform attributeName="transform" type="rotate" values="${ph * a} 0 0;${-ph * a} 0 0;${ph * a} 0 0" dur=".42s" begin="${walk.begin}s" repeatDur="${walk.dur}s"/>` : '';
+  const bob = walk ? `<animateTransform attributeName="transform" type="translate" values="0 0;0 -1.1;0 0" dur=".21s" begin="${walk.begin}s" repeatDur="${walk.dur}s"/>` : '';
+  const arm = (side, ph) => victory
+    ? `<line x1="0" y1="-14" x2="${side * 5.5}" y2="-22" />`
+    : `<g transform="translate(0 -14)"><g>${sw(30, ph)}<line x1="0" y1="0" x2="${side * 3.5}" y2="6.5"/></g></g>`;
+  const leg = (side, ph) => `<g transform="translate(0 -7)"><g>${sw(26, ph)}<line x1="0" y1="0" x2="${side * 3.2}" y2="7"/></g></g>`;
+  return `<g transform="scale(${scale})"><g>${bob}
+    <g stroke="${color}" stroke-width="2.2" stroke-linecap="round" fill="none">${leg(-1, 1)}${leg(1, -1)}<line x1="0" y1="-7" x2="0" y2="-15.5"/>${arm(-1, -1)}${arm(1, 1)}</g>
+    <rect x="-5.6" y="-15" width="4" height="6.5" rx="1.4" fill="${pack}"/>
+    <circle cx="0" cy="-19.5" r="3.8" fill="${color}"/></g></g>`;
+}
 function introSVG(streak, prev) {
   const T = introTier(streak), fell = prev > 0 && streak === 0;
   const from = fell ? introPos(prev) : 0, to = introPos(streak);
@@ -2158,7 +2170,7 @@ function introSVG(streak, prev) {
       <polyline points="${P(TRAIL)}" fill="none" stroke="#eef0f3" stroke-opacity=".35" stroke-width="2" stroke-dasharray="3 5" stroke-linecap="round"/>
       <polyline points="${P(done)}" fill="none" stroke="#2fd29b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" class="intro-trail" style="--len:${len.toFixed(0)}"/>
       ${streak >= 66 ? `<g class="intro-flag"><path d="M180 34 V8" stroke="#eef0f3" stroke-width="2.5"/><path d="M180 8 L202 14 L180 20 Z" fill="#f4b740"/></g>` : `<path d="M180 34 V14" stroke="#eef0f3" stroke-width="2" opacity=".5"/><path d="M180 14 L195 18 L180 22 Z" fill="#f4b740" opacity=".5"/>`}
-      <g><circle r="10" fill="#2fd29b" stroke="#0e1013" stroke-width="3"/><text y="3.5" text-anchor="middle" font-size="10" font-weight="800" fill="#062a1d" font-family="Outfit, sans-serif">${ini}</text>
+      <g>${stickSVG({ scale: 1.25, walk: { begin: 0.35, dur: fell ? 1.3 : 1.4 }, victory: streak >= 66 })}
         <animateMotion dur="${fell ? 1.3 : 1.4}s" begin="0.35s" fill="freeze" calcMode="spline" keySplines="0.4 0 0.2 1" keyTimes="0;1" path="${pathOf(motion.length > 1 ? motion : [TRAIL[0], TRAIL[0]])}"/></g>
     </g></svg>`;
 }
