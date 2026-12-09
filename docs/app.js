@@ -175,7 +175,7 @@ async function shareCard() {
   g.fillStyle = '#f4b740'; g.fillRect(pts[60][0] - 3, pts[60][1] - 70, 6, 70); g.beginPath(); g.moveTo(pts[60][0], pts[60][1] - 70); g.lineTo(pts[60][0] - 50, pts[60][1] - 55); g.lineTo(pts[60][0], pts[60][1] - 40); g.fill();
   T(`Dia ${n} de ${P.length}`, 1440, 72);
   T(`Nível ${li.level} · ${rankFor(li.level).name} · ${S.stats.questsDone} missões`, 1520, 44, '#9aa3ae', 600);
-  T('Reinicie sua vida em 66 dias', 1760, 40, acc, 700);
+  T('Suba um dia de cada vez.', 1760, 40, acc, 700);
   const blob = await new Promise(r => c.toBlob(r, 'image/png')), file = new File([blob], 'ascenda.png', { type: 'image/png' });
   try { if (navigator.canShare && navigator.canShare({ files: [file] })) return await navigator.share({ files: [file] }); } catch (e) { if (e && e.name === 'AbortError') return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'ascenda.png'; document.body.appendChild(a); a.click(); a.remove();
@@ -202,7 +202,7 @@ function blank() {
     theme: 'esmeralda', ownedThemes: ['esmeralda'], frame: null, ownedFrames: [],
     achievements: [], stats: { questsDone: 0, penalties: 0 }, reminders: null,
     lastReview: null, installDismissed: false, lastBackup: null, easeAll: null, boostAsk: false, boostAsked: null,
-    moods: {}, reading: null, readLog: [], booksDone: [], focusTopic: '', mode: 'dark', project: null, goalT: {}, why: '', planApplied: false, attrs: null, boss: null, bossWins: 0, chests: 0, vouchers: [], tennis: [],
+    moods: {}, reading: null, readLog: [], booksDone: [], focusTopic: '', mode: 'dark', project: null, goalT: {}, why: '', planApplied: false, introStreak: 0, attrs: null, boss: null, bossWins: 0, chests: 0, vouchers: [], tennis: [],
   };
 }
 let S;
@@ -511,7 +511,8 @@ function viewOnboarding() {
   const nav = (ok = true, label = 'Continuar') => `<div class="row" style="margin-top:28px">${i > 0 ? '<button class="btn" data-a="ob-back">Voltar</button>' : ''}<button class="btn primary grow" data-a="ob-next" ${ok ? '' : 'disabled'}>${label}</button></div>`;
   if (s === 'welcome') return `<div class="stack-lg" style="padding-top:12vh">
     <div class="brand-hero">${logoSVG(96)}</div><h1 style="font-size:40px">Ascenda</h1>
-    <p class="muted" style="font-size:18px">Reinicie sua vida em 66 dias. Missões diárias que cabem no seu tempo, com XP, níveis e sequências para transformar sono, corpo, mente, estudo, leitura e dinheiro em hábitos.</p>
+    <p style="font-size:20px;font-weight:700;color:var(--accent)">Suba um dia de cada vez.</p>
+    <p class="muted" style="font-size:17px">66 dias para reiniciar sua vida. Missões diárias que cabem no seu tempo, com XP, níveis e sequências para transformar sono, corpo, mente, estudo, leitura e dinheiro em hábitos.</p>
     <p class="muted small">Seus dados ficam só neste aparelho. Sem conta, sem mensalidade.</p>
     <button class="btn primary block" data-a="ob-next">Começar</button></div>`;
   if (s === 'name') return `${bar}<div class="stack-lg"><h1>Como podemos te chamar?</h1>
@@ -2116,6 +2117,69 @@ document.addEventListener('change', e => { const el = e.target.closest('[data-c]
 document.addEventListener('input', e => { const el = e.target.closest('[data-c]'); if (el && inputs[el.dataset.c]) inputs[el.dataset.c](el); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'ob-name') obNext(); });
 
+
+/* ---------- Abertura animada: a sua subida ---------- */
+// Quanto maior a sequência, mais alto você está na montanha e mais claro fica o céu.
+// Se a sequência zerar, a animação mostra a descida de volta à base (e o recomeço).
+const INTRO_TIERS = [
+  { min: 0, sky: ['#070a14', '#1a2140'], sun: 70, stars: 1, msg: 'O topo começa no primeiro passo.' },
+  { min: 1, sky: ['#0f1530', '#3a2f55'], sun: 48, stars: .7, msg: 'Saindo da base.' },
+  { min: 3, sky: ['#2b2f5c', '#d9826e'], sun: 22, stars: .2, msg: 'Pegando ritmo.' },
+  { min: 7, sky: ['#3d6ea8', '#a8d2ee'], sun: -10, clouds: 1, msg: 'Acima das nuvens.' },
+  { min: 14, sky: ['#2f7fd0', '#cdeaff'], sun: -30, clouds: 1, msg: 'O cume já está à vista.' },
+  { min: 30, sky: ['#c8702a', '#ffd896'], sun: -42, clouds: .6, msg: 'Território de lenda.' },
+  { min: 66, sky: ['#2a1450', '#f4b740'], sun: -50, rays: 1, msg: 'No topo. Você é outra pessoa.' },
+];
+const introTier = s => [...INTRO_TIERS].reverse().find(t => s >= t.min);
+const introPos = s => s >= 66 ? 1 : Math.min(.97, Math.sqrt(s / 66));
+function introSVG(streak, prev) {
+  const T = introTier(streak), fell = prev > 0 && streak === 0;
+  const from = fell ? introPos(prev) : 0, to = introPos(streak);
+  const P = a => a.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
+  const pathOf = pts => 'M' + pts.map(p => p.map(v => v.toFixed(1)).join(' ')).join(' L');
+  // caminho do boneco: subindo da base até a posição atual, ou descendo da posição antiga até a base
+  const up = trailAt(to).pts, down = trailAt(from).pts.slice().reverse();
+  const motion = fell ? down : up, done = fell ? [TRAIL[0]] : up;
+  const len = done.slice(1).reduce((t, p, i) => t + Math.hypot(p[0] - done[i][0], p[1] - done[i][1]), 0) || 1;
+  const ini = esc(((S.profile && S.profile.name) || '?')[0].toUpperCase());
+  const stars = T.stars ? Array.from({ length: 26 }, (_, i) => `<circle cx="${(i * 137) % 360}" cy="${(i * 61) % 110}" r="${i % 3 ? .8 : 1.3}" fill="#fff" opacity="${(.3 + (i % 5) / 8) * T.stars}"><animate attributeName="opacity" values="${.2 * T.stars};${.9 * T.stars};${.2 * T.stars}" dur="${2 + i % 3}s" repeatCount="indefinite"/></circle>`).join('') : '';
+  const cloud = (x, y, s) => `<g opacity="${.85 * (T.clouds || 0)}" transform="translate(${x} ${y}) scale(${s})"><ellipse cx="0" cy="0" rx="26" ry="9" fill="#fff"/><ellipse cx="14" cy="-6" rx="16" ry="10" fill="#fff"/><ellipse cx="-12" cy="-4" rx="13" ry="8" fill="#fff"/></g>`;
+  return `<svg class="intro-svg" viewBox="0 0 360 230" role="img" aria-label="Sua subida: ${streak} dias">
+    <defs><linearGradient id="isky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${T.sky[0]}"/><stop offset="1" stop-color="${T.sky[1]}"/></linearGradient>
+      <radialGradient id="iray"><stop offset="0" stop-color="#fff3c4" stop-opacity=".9"/><stop offset="1" stop-color="#f4b740" stop-opacity="0"/></radialGradient></defs>
+    <rect width="360" height="230" fill="url(#isky)"/>${stars}
+    ${T.rays ? `<circle cx="180" cy="34" r="120" fill="url(#iray)" class="intro-rays"/>` : ''}
+    <circle cx="292" cy="${60 + T.sun}" r="16" fill="#f4b740" class="intro-sun" style="--sy:${110 - T.sun}px"/>
+    <path d="M0 230 L0 168 L50 128 L95 156 L150 100 L210 148 L262 112 L320 152 L360 132 L360 230 Z" fill="#0f1a22" opacity=".55"/>
+    <g transform="translate(0 30)">
+      <path d="M20 200 L180 30 L340 200 Z" fill="#1d8f6a"/><path d="M180 30 L340 200 L250 200 Z" fill="#167556"/>
+      <path d="M180 30 L205 57 L192 52 L180 61 L168 52 L155 57 Z" fill="#eef0f3"/>
+      ${T.clouds ? cloud(70, 120, 1) + cloud(290, 100, .8) : ''}
+      <polyline points="${P(TRAIL)}" fill="none" stroke="#eef0f3" stroke-opacity=".35" stroke-width="2" stroke-dasharray="3 5" stroke-linecap="round"/>
+      <polyline points="${P(done)}" fill="none" stroke="#2fd29b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" class="intro-trail" style="--len:${len.toFixed(0)}"/>
+      ${streak >= 66 ? `<g class="intro-flag"><path d="M180 34 V8" stroke="#eef0f3" stroke-width="2.5"/><path d="M180 8 L202 14 L180 20 Z" fill="#f4b740"/></g>` : `<path d="M180 34 V14" stroke="#eef0f3" stroke-width="2" opacity=".5"/><path d="M180 14 L195 18 L180 22 Z" fill="#f4b740" opacity=".5"/>`}
+      <g><circle r="10" fill="#2fd29b" stroke="#0e1013" stroke-width="3"/><text y="3.5" text-anchor="middle" font-size="10" font-weight="800" fill="#062a1d" font-family="Outfit, sans-serif">${ini}</text>
+        <animateMotion dur="${fell ? 1.3 : 1.4}s" begin="0.35s" fill="freeze" calcMode="spline" keySplines="0.4 0 0.2 1" keyTimes="0;1" path="${pathOf(motion.length > 1 ? motion : [TRAIL[0], TRAIL[0]])}"/></g>
+    </g></svg>`;
+}
+function startIntro() {
+  const sp = $('#splash');
+  if (!sp) return;
+  if (!S.profile || !S.program) { setTimeout(() => { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); }, 300); return; }
+  const streak = currentStreak(), prev = S.introStreak || 0, fell = prev > 0 && streak === 0, T = introTier(streak);
+  S.introStreak = streak; save();
+  sp.className = 'intro';
+  sp.innerHTML = `${introSVG(streak, prev)}
+    <div class="intro-txt">
+      <div class="intro-num">${fell ? '↺' : `🔥 ${streak}`}</div>
+      <p>${fell ? `Sua sequência de ${prev} dias zerou. Recomeço também é parte da subida.` : streak ? `${streak === 1 ? 'dia' : 'dias'} subindo · ${T.msg}` : T.msg}</p>
+      <div class="intro-brand">${logoSVG(22)}<b>Ascenda</b></div>
+    </div>`;
+  if (streak >= 66) setTimeout(confetti, 1500);
+  const end = () => { if (!sp.isConnected || sp.classList.contains('out')) return; sp.classList.add('out'); setTimeout(() => sp.remove(), 450); };
+  sp.addEventListener('click', end);
+  setTimeout(end, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1400 : 2700);
+}
 /* Ao voltar para o app (ou virar o dia), processa os dias encerrados. */
 let lastDay = today();
 function onResume() {
@@ -2185,5 +2249,6 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 
 render();
 matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", () => { if (S.mode === "auto") applyMode(); });
-setTimeout(() => { const s = $("#splash"); if (s) { s.classList.add("out"); setTimeout(() => s.remove(), 400); } }, 300);
+
 onResume();
+startIntro();

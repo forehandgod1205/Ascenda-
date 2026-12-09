@@ -1,7 +1,7 @@
 {
   "name": "Ascenda",
   "short_name": "Ascenda",
-  "description": "Reinicie sua vida em 66 dias: missões diárias, XP, níveis e sequências.",
+  "description": "Suba um dia de cada vez. 66 dias para reiniciar sua vida.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

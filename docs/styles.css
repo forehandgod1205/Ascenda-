@@ -441,3 +441,22 @@ h1 { font-weight: 800; } h2, h3 { font-weight: 700; }
 .res.D { background: color-mix(in srgb, var(--danger) 20%, var(--surface-2)); color: var(--danger); }
 .chest-open { font-size: 40px; animation: chest .6s ease-out; opacity: .5; }
 @keyframes chest { 0% { transform: scale(1.6) rotate(0); opacity: 1; } 30% { transform: scale(1.6) rotate(-12deg); } 60% { transform: scale(1.6) rotate(12deg); } 100% { transform: scale(1) rotate(0); opacity: .5; } }
+
+/* ---------- v10: abertura "sua subida" ---------- */
+#splash.intro { flex-direction: column; gap: 0; background: #07090f; padding: calc(var(--safe-top) + 20px) 20px calc(var(--safe-bottom) + 20px); cursor: pointer; }
+.intro-svg { width: min(100%, 440px); border-radius: 24px; display: block; box-shadow: 0 20px 60px rgba(0,0,0,.5); animation: introIn .5s ease-out; }
+.intro-trail { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw 1.4s .35s cubic-bezier(.4,0,.2,1) forwards; }
+.intro-sun { animation: sunrise 1.6s ease-out; }
+.intro-rays { transform-origin: 180px 34px; animation: pulse 2s ease-in-out infinite; }
+.intro-flag { transform-origin: 180px 34px; animation: flagUp .6s 1.6s both cubic-bezier(.2,1.4,.4,1); }
+.intro-txt { text-align: center; margin-top: 22px; max-width: 440px; animation: introUp .6s .9s both ease-out; }
+.intro-num { font-family: var(--font-display); font-size: 52px; font-weight: 800; color: #eef0f3; line-height: 1; letter-spacing: -.02em; }
+.intro-txt p { color: #b9c1cc; margin-top: 8px; font-size: 16px; }
+.intro-brand { display: inline-flex; align-items: center; gap: 8px; margin-top: 26px; color: #eef0f3; font-family: var(--font-display); font-size: 17px; opacity: .85; }
+.intro-brand svg { --accent: #2fd29b; --gold: #f4b740; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes sunrise { from { transform: translateY(var(--sy)); } }
+@keyframes introIn { from { transform: scale(.94); opacity: 0; } }
+@keyframes introUp { from { transform: translateY(14px); opacity: 0; } }
+@keyframes flagUp { from { transform: scaleY(0); } }
+@keyframes pulse { 50% { transform: scale(1.12); opacity: .7; } }
