@@ -15,6 +15,10 @@ const AREAS = {
   casa: { name: 'Casa', icon: '🏠' },
   grana: { name: 'Dinheiro', icon: '💰' },
   social: { name: 'Social', icon: '🤝' },
+  tenis: { name: 'Tênis', icon: '🎾' },
+  claude: { name: 'Claude e IA', icon: '🤖' },
+  projeto: { name: 'Projeto extra', icon: '🚀' },
+  mundo: { name: 'Conhecimento', icon: '🌍' },
   custom: { name: 'Pessoal', icon: '⭐' },
 };
 
@@ -65,8 +69,18 @@ const LIBRARY = [
   { k: 'social-msg', area: 'social', t: 'Mandar mensagem para alguém de quem você gosta', min: 5 },
   { k: 'social-sair', area: 'social', t: 'Fazer algo fora de casa com outras pessoas', min: 120, d: 3, days: [5, 6, 0] },
   { k: 'social-novo', area: 'social', t: 'Puxar conversa com alguém novo', min: 5, d: 2 },
+
+  // Plano pessoal: tênis, Claude, projeto de renda extra, conhecimento geral
+  { k: 'tenis-forca', area: 'tenis', m: [30, 5, 60, 15], tpl: m => `Força para o tênis: ${m} min (treino pronto)`, link: 'treino', days: [1, 3, 5] },
+  { k: 'tenis-jogar', area: 'tenis', t: 'Jogar ou bater bola de tênis', min: 60, d: 3, days: [2, 4, 6] },
+  { k: 'tenis-mob', area: 'tenis', t: 'Mobilidade de ombro, quadril e tornozelo (10 min)', min: 10, days: [0, 2, 4, 6] },
+  { k: 'claude-estudo', area: 'claude', m: [20, 5, 60, 10], tpl: m => `Aprender sobre o Claude: ${m} min (testar, ler, assistir)`, link: 'foco', days: [1, 2, 3, 4, 5] },
+  { k: 'projeto-passo', area: 'projeto', m: [30, 5, 90, 15], tpl: m => `Projeto: ${m} min em “${typeof nextStep === 'function' ? nextStep() : 'próximo passo'}”`, link: 'projeto', days: [1, 2, 3, 4, 5, 6] },
+  { k: 'mundo-algo', area: 'mundo', t: 'Aprender uma coisa sobre o mundo (artigo, vídeo ou podcast)', min: 15 },
+  { k: 'leitura-game', area: 'leitura', m: [10, 2, 30, 5], tpl: m => `Ler ${Math.max(3, Math.round(m / 1.5))} páginas antes do videogame`, link: 'livros' },
+  { k: 'casa-receita', area: 'casa', t: 'Cozinhar uma receita nova no almoço', min: 45, d: 2, days: [3] },
 ];
-const LIB_GROUPS = ['estudo', 'aprender', 'leitura', 'treino', 'coracao', 'casa', 'grana', 'social'];
+const LIB_GROUPS = ['tenis', 'claude', 'projeto', 'mundo', 'estudo', 'aprender', 'leitura', 'treino', 'coracao', 'casa', 'grana', 'social'];
 const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
 // Finanças: situação do usuário define o tamanho das metas.
@@ -377,4 +391,21 @@ const WORKOUT_PLANS = [
   { id: 'acad-a', where: 'academia', name: 'Academia A · Peito, ombro e pernas', ex: [['Supino reto', 3, 10], ['Agachamento', 3, 10], ['Desenvolvimento com halteres', 3, 10], ['Leg press', 3, 12], ['Tríceps na polia', 3, 12], ['Prancha', 3, '40s']] },
   { id: 'acad-b', where: 'academia', name: 'Academia B · Costas e posterior', ex: [['Puxada frontal', 3, 10], ['Levantamento terra romeno', 3, 10], ['Remada baixa', 3, 10], ['Cadeira flexora', 3, 12], ['Rosca direta', 3, 12], ['Abdominal', 3, 15]] },
   { id: 'acad-c', where: 'academia', name: 'Academia C · Completo', ex: [['Agachamento búlgaro', 3, 10], ['Supino inclinado com halteres', 3, 10], ['Remada curvada', 3, 10], ['Elevação lateral', 3, 12], ['Panturrilha', 3, 15], ['Esteira inclinada', 1, '10 min']] },
+  { id: 'tenis-a', where: 'tenis', name: 'Tênis A · Pernas e explosão', ex: [['Agachamento', 3, 12], ['Afundo lateral', 3, 10], ['Saltos laterais', 3, '20s'], ['Agachamento com salto', 3, 8], ['Panturrilha unilateral', 3, 15], ['Prancha', 3, '40s']] },
+  { id: 'tenis-b', where: 'tenis', name: 'Tênis B · Core e rotação', ex: [['Rotação com peso (lenhador)', 3, 12], ['Prancha lateral', 3, '30s'], ['Dead bug', 3, 10], ['Rotação russa', 3, 16], ['Ponte unilateral', 3, 10], ['Superman', 3, 12]] },
+  { id: 'tenis-c', where: 'tenis', name: 'Tênis C · Ombro e prevenção', ex: [['Rotação externa com elástico', 3, 15], ['Remada', 3, 12], ['Y-T-W deitado', 3, 8], ['Flexão de braço', 3, 10], ['Afundo reverso', 3, 10], ['Escalador', 3, '30s']] },
+];
+
+// Projeto de renda extra: passos até "lançado" (vendendo bem ou não, terminou).
+const PROJECT_STEPS = [
+  'Escolher UM projeto e o produto',
+  'Definir para quem é e o preço',
+  'Criar a primeira versão do produto (com ajuda do Claude)',
+  'Criar ou ajustar o perfil no Instagram',
+  'Preparar 9 posts iniciais',
+  'Definir pagamento e entrega',
+  'Mostrar para 10 pessoas e ouvir o feedback',
+  'Lançar: publicar a primeira oferta',
+  'Primeira venda (ou entender por que não vendeu)',
+  'Retrospectiva: o que funcionou e o que faria diferente',
 ];
