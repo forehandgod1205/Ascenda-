@@ -4,6 +4,6 @@ Reinicie sua vida em 66 dias: missões diárias, XP, níveis, sequências e ferr
 
 App web instalável (PWA), sem build e sem servidor. Os dados ficam no aparelho.
 
-- `ascenda/`: o app (é o que vai para o ar)
+- `docs/`: o app (publicado pelo GitHub Pages)
 - `COMO-INSTALAR.md`: como instalar no iPhone
 - `capturas/`: imagens das telas
